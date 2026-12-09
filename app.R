@@ -650,235 +650,311 @@ capital_examples <- c(
   Cultural  = "Diversity, arts workers, museums"
 )
 
+# One color per capital, used only on the Home page (the strip under the title and the capital list)
+capital_colors <- c(Financial = "#2f6b5a", Built = "#707b86", Political = "#7b3f61",
+                    Social = "#3c7aa3", Natural = "#6a8f3a", Human = "#b4544a",
+                    Cultural = "#c2952f")
+
 home_css <- "
-.home { max-width: 1120px; margin: 0 auto; padding: 0 16px 40px; color: #33403d;
-        font-size: 15px; line-height: 1.55; }
-.home h1 { font-size: 38px; font-weight: 700; line-height: 1.15; color: #1d2b28; margin: 8px 0 16px; }
-.home h2 { font-size: 26px; font-weight: 700; color: #1d2b28; margin: 0 0 18px; }
-.home h3 { font-size: 16px; font-weight: 600; color: #1d2b28; margin: 0 0 6px; }
-.home section { margin-top: 56px; }
-.cc-eyebrow { font-size: 13px; font-weight: 600; color: #22604f; text-transform: uppercase;
-              letter-spacing: 0.08em; }
-.cc-lead { font-size: 17px; color: #4a5753; }
-.cc-hero { display: flex; flex-wrap: wrap; gap: 40px; align-items: center; margin-top: 32px; }
-.cc-hero > div { flex: 1 1 420px; }
-.cc-shot { background: #fff; border: 1px solid #dfe4e1; border-radius: 10px; padding: 16px; }
-.cc-shot img { width: 100%; border-radius: 6px; }
-.cc-shot-placeholder { height: 250px; border-radius: 6px; background: #e8efeb; display: flex;
-                       align-items: center; justify-content: center; color: #5b6b66;
-                       font-size: 14px; text-align: center; padding: 20px; }
-.cc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-.cc-grid-wide { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
-.cc-card { background: #fff; border: 1px solid #dfe4e1; border-radius: 10px; padding: 18px; }
-.cc-muted { font-size: 13px; color: #5b6b66; }
-.cc-small { font-size: 14px; }
-.cc-num { width: 32px; height: 32px; border-radius: 16px; background: #2e7d6b; color: #fff;
-          font-weight: 700; display: flex; align-items: center; justify-content: center;
-          margin-bottom: 8px; }
-.btn.cc-btn { font-weight: 600; padding: 11px 19px; border-radius: 6px; margin: 4px 8px 4px 0;
-              border: 1px solid #2e7d6b; background: #fff; color: #22604f; }
-.btn.cc-btn:hover { background: #e8efeb; color: #174437; }
-.btn.cc-btn-primary { background: #2e7d6b; color: #fff; }
-.btn.cc-btn-primary:hover { background: #22604f; color: #fff; }
-.cc-more { border: 1px dashed #9fb8ae; border-radius: 10px; padding: 18px; display: flex;
-           align-items: center; justify-content: center; font-weight: 600; }
-.cc-callout { background: #fff8e6; border: 1px solid #f0dca8; border-radius: 12px; padding: 28px 32px; }
-.cc-split { display: flex; flex-wrap: wrap; gap: 32px; }
-.cc-split > div { flex: 1 1 440px; }
-.home ul, .home ol { padding-left: 20px; margin: 0; }
+.home { --ink: #1f2a2e; --muted: #5d6a6e; --rule: #d9dfdc; --band: #eef2ef;
+        --green: #2e7d6b; --green-dark: #22604f;
+        font-family: 'Public Sans', 'Helvetica Neue', Arial, sans-serif;
+        max-width: 1080px; margin: 0 auto; padding: 8px 20px 48px;
+        color: var(--ink); font-size: 16px; line-height: 1.6; }
+.home h1, .home h2, .home h3 { font-family: inherit; color: var(--ink); }
+.home h1 { font-size: 46px; font-weight: 700; line-height: 1.08; letter-spacing: -0.02em;
+           margin: 0 0 20px; }
+.home h2 { font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em;
+           margin: 0 0 8px; }
+.home h3 { font-size: 17px; font-weight: 600; line-height: 1.3; margin: 0 0 4px; }
+.home p { margin: 0 0 10px; }
+.home ul, .home ol { padding-left: 20px; margin: 0 0 10px; }
 .home li { margin-bottom: 6px; }
-.home details { background: #fff; border: 1px solid #dfe4e1; border-radius: 8px;
-                padding: 12px 16px; margin-bottom: 10px; }
-.home summary { font-weight: 600; color: #1d2b28; cursor: pointer; }
-.home details[open] summary { margin-bottom: 8px; }
-.cc-guide summary { color: #22604f; }
-.cc-footer { margin-top: 64px; background: #1d2b28; color: #c9d3cf; border-radius: 10px;
-             padding: 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-             gap: 28px; font-size: 14px; }
-.cc-footer strong { color: #fff; display: block; margin-bottom: 4px; }
-.cc-footer a { color: #9fd8c4; }
+.home a, .home a:hover { color: var(--green-dark); text-decoration: underline;
+                         text-underline-offset: 3px; }
+.home a:focus-visible, .home .btn:focus-visible, .home summary:focus-visible {
+  outline: 2px solid var(--green); outline-offset: 3px; }
+.cc-muted { color: var(--muted); font-size: 14px; }
+
+/* Title area */
+.cc-hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+           gap: 48px; align-items: end; padding-top: 32px; }
+.cc-lead { font-size: 18px; color: #3d4a4e; max-width: 46ch; }
+.cc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 22px; }
+.home .btn.cc-btn { background: none; border: none; box-shadow: none; padding: 10px 0;
+                    font-weight: 600; color: var(--green-dark); text-decoration: underline;
+                    text-underline-offset: 3px; }
+.home .btn.cc-btn:hover { color: var(--ink); }
+.home .btn.cc-btn-primary { background: var(--green); color: #fff; text-decoration: none;
+                            padding: 10px 20px; border-radius: 4px; }
+.home .btn.cc-btn-primary:hover { background: var(--green-dark); color: #fff; }
+.cc-figure { margin: 0; }
+.cc-figure img { display: block; width: 100%; border: 1px solid var(--rule); }
+.cc-placeholder { aspect-ratio: 4 / 3; background: var(--band); display: flex; align-items: center;
+                  justify-content: center; text-align: center; padding: 24px;
+                  color: var(--muted); font-size: 14px; }
+.cc-figure figcaption { margin-top: 8px; color: var(--muted); font-size: 13px; }
+
+/* The seven-capital strip */
+.cc-mix { margin-top: 56px; }
+.cc-mix-bar, .cc-mix-labels { display: flex; gap: 3px; }
+.cc-mix-bar span { flex: 1; height: 16px; }
+.cc-mix-labels span { flex: 1; margin-top: 8px; font-size: 13px; font-weight: 600; }
+.home .cc-mix-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; }
+
+/* Sections: heading on the left, content on the right */
+.cc-row { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 40px;
+          margin-top: 72px; }
+.cc-row.cc-band { background: var(--band); padding: 36px 32px; }
+.cc-row-intro { color: var(--muted); font-size: 14px; }
+
+.cc-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 40px; }
+.cc-step-n { display: block; font-size: 30px; font-weight: 700; line-height: 1;
+             color: var(--green); margin-bottom: 10px; }
+
+.cc-caps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 40px; }
+.cc-swatch { display: inline-block; width: 12px; height: 12px; margin-right: 10px; }
+.cc-cap p:last-child { margin-bottom: 0; }
+
+.cc-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; }
+.cc-pairs p { font-size: 15px; margin: 0; }
+
+.cc-uses p { max-width: 62ch; }
+.cc-uses h3 { margin-top: 24px; }
+
+/* How-to guides: one line each, steps open on click */
+.cc-item { border-top: 1px solid var(--rule); }
+.cc-item:last-child { border-bottom: 1px solid var(--rule); }
+.cc-item summary { list-style: none; cursor: pointer; padding: 14px 0;
+                   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 24px; }
+.cc-item summary::-webkit-details-marker { display: none; }
+.cc-item-title { font-weight: 600; }
+.cc-item-where { color: var(--muted); font-size: 14px; text-align: right; }
+.cc-item-desc { color: var(--muted); font-size: 14px; }
+.cc-item-toggle { color: var(--green-dark); font-size: 14px; font-weight: 600; text-align: right;
+                  text-decoration: underline; text-underline-offset: 3px; }
+.cc-item-toggle::before { content: 'Show steps'; }
+.cc-item[open] .cc-item-toggle::before { content: 'Hide steps'; }
+.cc-item ol { font-size: 15px; padding-bottom: 12px; max-width: 64ch; }
+
+.cc-faq { margin-bottom: 14px; }
+.cc-faq summary { display: list-item; cursor: pointer; font-weight: 600; }
+.cc-faq p { margin: 6px 0 0 18px; font-size: 15px; max-width: 64ch; }
+
+.cc-footer { margin-top: 88px; padding-top: 20px; border-top: 2px solid var(--ink);
+             display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px;
+             color: var(--muted); font-size: 14px; }
+.cc-footer strong { display: block; color: var(--ink); margin-bottom: 4px; }
+
+@media (max-width: 800px) {
+  .home h1 { font-size: 34px; }
+  .cc-hero, .cc-row, .cc-steps, .cc-caps, .cc-pairs, .cc-footer { grid-template-columns: 1fr; }
+  .cc-hero { gap: 28px; }
+  .cc-row { gap: 12px; margin-top: 56px; }
+  .cc-row.cc-band { padding: 28px 20px; }
+  .cc-mix-labels { display: none; }
+}
 "
 
-# One how-to guide card: label, title, one-line summary, and steps that open on click
-guide_card <- function(label, title, summary, steps) {
-  div(class = "cc-card",
-      div(class = "cc-eyebrow", style = "font-size:12px;", label),
-      h3(title),
-      p(class = "cc-small", summary),
-      tags$details(class = "cc-guide", style = "border:none; padding:0; margin:0;",
-                   tags$summary("Show steps"),
-                   tags$ol(class = "cc-small", lapply(steps, tags$li))))
+# A Home page section: heading (and an optional note) on the left, content on the right
+home_section <- function(title, ..., intro = NULL, band = FALSE) {
+  tags$section(class = if (band) "cc-row cc-band" else "cc-row",
+               div(h2(title), if (!is.null(intro)) p(class = "cc-row-intro", intro)),
+               div(...))
+}
+
+# One how-to guide: title, which tab it is on, a one-line summary, and steps that open on click
+guide_item <- function(where, title, summary, steps) {
+  tags$details(class = "cc-item",
+               tags$summary(span(class = "cc-item-title", title),
+                            span(class = "cc-item-where", where),
+                            span(class = "cc-item-desc", summary),
+                            span(class = "cc-item-toggle")),
+               tags$ol(lapply(steps, tags$li)))
 }
 
 faq_item <- function(q, a, open = FALSE) {
-  tags$details(open = if (open) NA else NULL, tags$summary(q), p(class = "cc-small", a))
+  tags$details(class = "cc-faq", open = if (open) NA else NULL, tags$summary(q), p(a))
 }
 
 home_tab <- tabPanel("Home",
+                     tags$head(tags$link(rel = "stylesheet",
+                                         href = "https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap")),
                      div(class = "home",
                          
-                         # Quick start
+                         # Title area
                          div(class = "cc-hero",
                              div(
-                               div(class = "cc-eyebrow", "What to know"),
                                h1("Measure the strengths of every U.S. county across seven community capitals."),
                                p(class = "cc-lead",
                                  "The Community Capitals Index combines county data on money, infrastructure, civic life,
               social ties, environment, people, and culture into one adjustable score. Weight the
               capitals for your purpose, see where counties stand, and compare them across state lines."),
-                               div(style = "margin-top:14px;",
+                               div(class = "cc-actions",
                                    actionButton("go_explorer", "Explore a state", class = "cc-btn cc-btn-primary"),
                                    actionButton("go_compare", "Compare counties", class = "cc-btn"),
                                    actionButton("go_deep", "Dig into one capital", class = "cc-btn"))
                              ),
-                             div(class = "cc-shot",
-                                 if (has_screenshot) {
-                                   tags$img(src = "explorer_screenshot.png", alt = "Index Explorer map")
-                                 } else {
-                                   div(class = "cc-shot-placeholder",
-                                       "Screenshot of the Index Explorer map goes here (www/explorer_screenshot.png)")
-                                 },
-                                 p(class = "cc-muted", style = "margin:10px 0 0;",
-                                   "Preview: the Index Explorer colors each county by its overall index."))
+                             tags$figure(class = "cc-figure",
+                                         if (has_screenshot) {
+                                           tags$img(src = "explorer_screenshot.png", alt = "Index Explorer map")
+                                         } else {
+                                           div(class = "cc-placeholder",
+                                               "Screenshot of the Index Explorer map goes here (www/explorer_screenshot.png)")
+                                         },
+                                         tags$figcaption("The Index Explorer colors each county by its overall index."))
+                         ),
+                         
+                         # The seven capitals as one strip, equally weighted (the default)
+                         div(class = "cc-mix",
+                             div(class = "cc-mix-bar", role = "img",
+                                 `aria-label` = "The seven capitals, each with an equal share of the index",
+                                 lapply(capital_info$capital, function(cap)
+                                   span(title = cap, style = paste0("background:", capital_colors[[cap]], ";")))),
+                             div(class = "cc-mix-labels", `aria-hidden` = "true",
+                                 lapply(capital_info$capital, span)),
+                             p(class = "cc-mix-note",
+                               "Each capital starts with an equal share of the overall index. Move the sliders on the
+            Index Explorer to change the mix.")
                          ),
                          
                          # How it works
-                         tags$section(
-                           h2("How it works"),
-                           div(class = "cc-grid",
-                               div(class = "cc-card", div(class = "cc-num", "1"), h3("Gather county data"),
-                                   p(class = "cc-small", paste0(nrow(var_info),
-                                                                " variables from the Census, CDC, FDIC, FEC, USDA, IRS, and MIT Election Lab, mostly 2020-2025."))),
-                               div(class = "cc-card", div(class = "cc-num", "2"), h3("Score each capital"),
-                                   p(class = "cc-small", "Each capital's variables are combined with principal component
-                  analysis (PCA) into one score, rescaled 0-100.")),
-                               div(class = "cc-card", div(class = "cc-num", "3"), h3("Weight and combine"),
-                                   p(class = "cc-small", "You set how much each capital matters. The overall index is the
-                  weighted average of the seven scores.")),
-                               div(class = "cc-card", div(class = "cc-num", "4"), h3("Map and compare"),
-                                   p(class = "cc-small", "See scores on a map, drop variables to test sensitivity, and
-                  compare any counties nationwide.")))
+                         home_section("How it works",
+                                      div(class = "cc-steps",
+                                          div(span(class = "cc-step-n", "1"), h3("Gather county data"),
+                                              p(paste0(nrow(var_info),
+                                                       " variables from the Census, CDC, FDIC, FEC, USDA, IRS, and MIT Election Lab, mostly 2020-2025."))),
+                                          div(span(class = "cc-step-n", "2"), h3("Score each capital"),
+                                              p("Each capital's variables are combined with principal component analysis (PCA)
+                  into one score, rescaled 0-100.")),
+                                          div(span(class = "cc-step-n", "3"), h3("Weight and combine"),
+                                              p("You set how much each capital matters. The overall index is the weighted
+                  average of the seven scores.")),
+                                          div(span(class = "cc-step-n", "4"), h3("Map and compare"),
+                                              p("See scores on a map, drop variables to test sensitivity, and compare any
+                  counties nationwide.")))
                          ),
                          
                          # The seven capitals
-                         tags$section(
-                           h2("The seven capitals"),
-                           div(class = "cc-grid",
-                               lapply(seq_len(nrow(capital_info)), function(i) {
-                                 cap <- capital_info$capital[i]
-                                 div(class = "cc-card", h3(cap),
-                                     p(class = "cc-small", capital_info$description[i]),
-                                     p(class = "cc-muted", style = "margin:0;", capital_examples[[cap]]))
-                               }),
-                               div(class = "cc-more", actionLink("go_about", "Full variable list and sources")))
+                         home_section("The seven capitals",
+                                      div(class = "cc-caps",
+                                          lapply(seq_len(nrow(capital_info)), function(i) {
+                                            cap <- capital_info$capital[i]
+                                            div(class = "cc-cap",
+                                                h3(span(class = "cc-swatch", style = paste0("background:", capital_colors[[cap]], ";")), cap),
+                                                p(capital_info$description[i]),
+                                                p(class = "cc-muted", capital_examples[[cap]]))
+                                          }),
+                                          div(class = "cc-cap",
+                                              h3(actionLink("go_about", "Full variable list and sources")),
+                                              p(class = "cc-muted", "Every variable, its source, and how it is calculated, on the
+                  About & Methods tab.")))
                          ),
                          
                          # Reading the scores
-                         tags$section(class = "cc-callout",
-                                      h2("Reading the scores"),
-                                      div(class = "cc-grid-wide",
+                         home_section("Reading the scores", band = TRUE,
+                                      div(class = "cc-pairs",
                                           div(h3("Scores are relative, not absolute"),
-                                              p(class = "cc-small", "Every state has a county at 0 and one at 100. A 0 means lowest in
-                  the state, not no capital.")),
+                                              p("Every state has a county at 0 and one at 100. A 0 means lowest in the state,
+                  not no capital.")),
                                           div(h3("State scores and national scores differ"),
-                                              p(class = "cc-small", "Index Explorer and Capital Deep Dive rank counties within a state.
-                  Compare Counties uses one national PCA, so the same county gets different numbers.")),
+                                              p("Index Explorer and Capital Deep Dive rank counties within a state. Compare
+                  Counties uses one national PCA, so the same county gets different numbers.")),
                                           div(h3("Higher always means more capital"),
-                                              p(class = "cc-small", "Variables like poverty or no internet are reversed before scoring
-                  so the direction is consistent.")),
+                                              p("Variables like poverty or no internet are reversed before scoring so the
+                  direction is consistent.")),
                                           div(h3("Your weights change the ranking"),
-                                              p(class = "cc-small", "The overall index reflects the weights you choose. There is no
-                  single correct ranking.")))
+                                              p("The overall index reflects the weights you choose. There is no single correct
+                  ranking.")))
                          ),
                          
                          # Intended users and uses
-                         tags$section(class = "cc-split",
-                                      div(h2("Intended users and uses"),
-                                          p(class = "cc-small", strong("Community action agencies: "),
+                         home_section("Intended users and uses",
+                                      div(class = "cc-uses",
+                                          p(strong("Community action agencies: "),
                                             "find counties with low human and financial capital to target outreach."),
-                                          p(class = "cc-small", strong("Planners and local officials: "),
+                                          p(strong("Planners and local officials: "),
                                             "see which strengths a county can build on, not only its needs."),
-                                          p(class = "cc-small", strong("Project evaluators: "),
+                                          p(strong("Project evaluators: "),
                                             "weight natural and political capital more heavily when reviewing a project like a mine."),
-                                          p(class = "cc-small", strong("Researchers and students: "),
-                                            "test how sensitive rankings are to variables and weights.")),
-                                      div(class = "cc-card", style = "align-self:flex-start;",
+                                          p(strong("Researchers and students: "),
+                                            "test how sensitive rankings are to variables and weights."),
                                           h3("Not intended for"),
-                                          tags$ul(class = "cc-small",
-                                                  tags$li("Ranking quality of life or how good a place is to live"),
+                                          tags$ul(tags$li("Ranking quality of life or how good a place is to live"),
                                                   tags$li("Sole basis for funding or eligibility decisions"),
                                                   tags$li("Conclusions about individuals or neighborhoods within a county")))
                          ),
                          
                          # How-to guides
-                         tags$section(
-                           h2("How-to guides"),
-                           div(class = "cc-grid-wide",
-                               guide_card("Index Explorer", "Set weights and read the map",
-                                          "Pick a state, move the sliders, and hover a county for its index and rank.",
-                                          c("Choose a state from the State menu. The other tabs use this state too.",
-                                            "Move the capital sliders. Weights are rescaled to add to 1 (shown under the sliders).",
-                                            "Hover a county to see its index value, its rank in the state, and any data warning.",
-                                            "Press Reset to equal weights to start over.")),
-                               guide_card("Capital Deep Dive", "Drop variables and see what changes",
-                                          "Uncheck a variable to see its effect on scores, contributions, and the index.",
-                                          c("Choose a capital in the top right. The state is the one picked on the Index Explorer.",
-                                            "Uncheck variables in the sidebar. Each capital needs at least 2.",
-                                            "The contribution chart shows each variable's share of the capital score.",
-                                            "Your choices also change the Index Explorer map and the Compare Counties scores.")),
-                               guide_card("Capital Deep Dive", "Read the biplot",
-                                          "Right means more capital. Arrows show which variables pull counties which way.",
-                                          c("The horizontal axis (PC1) is the capital score: further right means more capital.",
-                                            "Arrows point toward higher values of a variable; reversed variables are flipped.",
-                                            "Gray dots are every county in the state. One county is labeled to start; type to add up to 8.",
-                                            "The vertical axis is a second pattern that is not scored.",
-                                            "In states with fewer than 8 counties, read the biplot with caution.")),
-                               guide_card("Compare Counties", "Compare counties across states",
-                                          "Pick up to 8 counties. Variables checked in the Deep Dive also apply here.",
-                                          c("Click the county box and type to search for a county in any state.",
-                                            "Keep typing to add more counties (up to 8); click the x on a county to remove it.",
-                                            "Set the capital weights. These are separate from the Index Explorer weights.",
-                                            "The table shows each county's rank among your picks and its national rank.",
-                                            "Scores here come from one national PCA, so they differ from the state tabs.")),
-                               guide_card("All tabs", "Understand data warnings",
-                                          "What the warning icon means and when to treat a score with caution.",
-                                          c("A yellow banner on the Index Explorer counts the counties with warnings in the state.",
-                                            "Those counties are listed under the map, and their hover labels show the warning.",
-                                            "Warnings mean small samples or estimated, modeled, or adjusted values.",
-                                            "Treat a flagged county's score as approximate, especially small differences.")),
-                               guide_card("Worked example", "Evaluating a mining project",
-                                          "A step-by-step scenario using custom weights in one state.",
-                                          c("On the Index Explorer, choose the state where the project is proposed.",
-                                            "Raise the Natural and Political sliders and lower the others.",
-                                            "Hover the counties near the site to see how they rank under these weights.",
-                                            "In the Capital Deep Dive, open Natural to see which variables drive those scores.",
-                                            "On Compare Counties, compare the site's county with similar counties in other states.")))
+                         home_section("How-to guides",
+                                      intro = "Open a guide to see its steps.",
+                                      div(
+                                        guide_item("Index Explorer", "Set weights and read the map",
+                                                   "Pick a state, move the sliders, and hover a county for its index and rank.",
+                                                   c("Choose a state from the State menu. The other tabs use this state too.",
+                                                     "Move the capital sliders. Weights are rescaled to add to 1 (shown under the sliders).",
+                                                     "Hover a county to see its index value, its rank in the state, and any data warning.",
+                                                     "Press Reset to equal weights to start over.")),
+                                        guide_item("Capital Deep Dive", "Drop variables and see what changes",
+                                                   "Uncheck a variable to see its effect on scores, contributions, and the index.",
+                                                   c("Choose a capital in the top right. The state is the one picked on the Index Explorer.",
+                                                     "Uncheck variables in the sidebar. Each capital needs at least 2.",
+                                                     "The contribution chart shows each variable's share of the capital score.",
+                                                     "Your choices also change the Index Explorer map and the Compare Counties scores.")),
+                                        guide_item("Capital Deep Dive", "Read the biplot",
+                                                   "Right means more capital. Arrows show which variables pull counties which way.",
+                                                   c("The horizontal axis (PC1) is the capital score: further right means more capital.",
+                                                     "Arrows point toward higher values of a variable; reversed variables are flipped.",
+                                                     "Gray dots are every county in the state. One county is labeled to start; type to add up to 8.",
+                                                     "The vertical axis is a second pattern that is not scored.",
+                                                     "In states with fewer than 8 counties, read the biplot with caution.")),
+                                        guide_item("Compare Counties", "Compare counties across states",
+                                                   "Pick up to 8 counties. Variables checked in the Deep Dive also apply here.",
+                                                   c("Click the county box and type to search for a county in any state.",
+                                                     "Keep typing to add more counties (up to 8); click the x on a county to remove it.",
+                                                     "Set the capital weights. These are separate from the Index Explorer weights.",
+                                                     "The table shows each county's rank among your picks and its national rank.",
+                                                     "Scores here come from one national PCA, so they differ from the state tabs.")),
+                                        guide_item("All tabs", "Understand data warnings",
+                                                   "What the warning icon means and when to treat a score with caution.",
+                                                   c("A yellow banner on the Index Explorer counts the counties with warnings in the state.",
+                                                     "Those counties are listed under the map, and their hover labels show the warning.",
+                                                     "Warnings mean small samples or estimated, modeled, or adjusted values.",
+                                                     "Treat a flagged county's score as approximate, especially small differences.")),
+                                        guide_item("Worked example", "Evaluating a mining project",
+                                                   "A step-by-step scenario using custom weights in one state.",
+                                                   c("On the Index Explorer, choose the state where the project is proposed.",
+                                                     "Raise the Natural and Political sliders and lower the others.",
+                                                     "Hover the counties near the site to see how they rank under these weights.",
+                                                     "In the Capital Deep Dive, open Natural to see which variables drive those scores.",
+                                                     "On Compare Counties, compare the site's county with similar counties in other states.")))
                          ),
                          
-                         # Limitations and FAQ
-                         tags$section(class = "cc-split",
-                                      div(h2("Limitations"),
-                                          tags$ul(class = "cc-small",
-                                                  tags$li("Small counties have noisy survey and election data; turnout is smoothed toward the state average."),
-                                                  tags$li("Some missing values are filled with the state median or modeled."),
-                                                  tags$li("Data years range from 2020 to 2025 across sources."),
-                                                  tags$li("PCA is less stable in states with few counties."),
-                                                  tags$li("Natural capital leaves out air quality: EPA monitors cover only about 30% of counties, mostly larger ones. Soil values are less reliable where little of the county has a soil survey."),
-                                                  tags$li("Alaska and Hawaii are not mapped. Connecticut uses its planning regions."),
-                                                  tags$li("Some variable choices involve value judgments."))),
-                                      div(h2("Frequently asked questions"),
-                                          faq_item("Why did my county's score change between tabs?",
-                                                   "The Compare Counties tab scores counties against the whole country; the other tabs
-                     score them against their own state.", open = TRUE),
-                                          faq_item("Why does a well-off county score low on a capital?",
-                                                   "Scores are relative to the state, and each capital measures something different
-                     from income. A wealthy rural county can still have few transit stops or hospitals.
-                     The Capital Deep Dive shows which variables drive a score."),
-                                          faq_item("Why isn't my state on the map?",
-                                                   "Alaska and Hawaii have no county outlines in the map data, so they are not offered on
-                     the Index Explorer. Their counties still appear in the Compare Counties table and chart."),
-                                          faq_item("Can I download the data?",
-                                                   "The app does not have a download option. Every source is listed on the About & Methods tab."))
+                         # Limitations
+                         home_section("Limitations",
+                                      tags$ul(tags$li("Small counties have noisy survey and election data; turnout is smoothed toward the state average."),
+                                              tags$li("Some missing values are filled with the state median or modeled."),
+                                              tags$li("Data years range from 2020 to 2025 across sources."),
+                                              tags$li("PCA is less stable in states with few counties."),
+                                              tags$li("Natural capital leaves out air quality: EPA monitors cover only about 30% of counties, mostly larger ones. Soil values are less reliable where little of the county has a soil survey."),
+                                              tags$li("Alaska and Hawaii are not mapped. Connecticut uses its planning regions."),
+                                              tags$li("Some variable choices involve value judgments."))
+                         ),
+                         
+                         # FAQ
+                         home_section("Frequently asked questions",
+                                      faq_item("Why did my county's score change between tabs?",
+                                               "The Compare Counties tab scores counties against the whole country; the other tabs
+                 score them against their own state.", open = TRUE),
+                                      faq_item("Why does a well-off county score low on a capital?",
+                                               "Scores are relative to the state, and each capital measures something different
+                 from income. A wealthy rural county can still have few transit stops or hospitals.
+                 The Capital Deep Dive shows which variables drive a score."),
+                                      faq_item("Why isn't my state on the map?",
+                                               "Alaska and Hawaii have no county outlines in the map data, so they are not offered on
+                 the Index Explorer. Their counties still appear in the Compare Counties table and chart."),
+                                      faq_item("Can I download the data?",
+                                               "The app does not have a download option. Every source is listed on the About & Methods tab.")
                          ),
                          
                          # Footer
@@ -886,7 +962,7 @@ home_tab <- tabPanel("Home",
                              div(strong("About this tool"),
                                  p(paste0("Built for STAT 711 with ", app_partner, ".")),
                                  p(paste0("Created by ", app_authors, ", with guidance and assistance from ", app_advisors, ".")),
-                                 p(paste("Last updated", app_updated, "· Data through 2025"))),
+                                 p(paste0("Last updated ", app_updated, ". Data through 2025."))),
                              div(strong("How to cite"),
                                  p(paste0(app_cite, " (", app_year, "). Community Capitals Index [Shiny app]. ", app_url))),
                              div(strong("Contact"),
