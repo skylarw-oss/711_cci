@@ -35,7 +35,7 @@ capital_info$notes <- c(
   "First principal component. Concept draft says EFA/CFA, but many states have few counties, so we use PCA for now. Variables are per household and log-transformed where skewed; no internet, highway proximity, and no vehicle are reverse-coded.",
   "First principal component. Turnout is adjusted for small counties (see data warnings); contribution variables are per household and log-transformed.",
   "First principal component of all Social variables in the variable list. Nonprofits per 1,000 people is log(1 + x) transformed.",
-  "First principal component of all Natural variables in the variable list (land, soil, and air quality). Air-quality values exist only for counties with monitors: missing values are filled with the state median, and monitor and day counts with 0. Farmland share is capped at 100%; skewed totals and rates are log(1 + x) transformed; lower-is-better variables (pollution, soil erodibility) are reverse-coded.",
+  "First principal component of all Natural variables in the variable list (land, water, and soil). Air quality is left out because EPA monitors cover only about 30% of counties, mostly larger ones. Missing values (mainly soil-survey gaps) are filled with the state median. Farmland share is capped at 100%; crop sales per acre is log(1 + x) transformed; soil erodibility is reverse-coded.",
   "First principal component of all Human variables in the variable list. Dropout and uninsured rates (both versions) are reverse-coded so a higher score means more capital.",
   "First principal component of all Cultural variables in the variable list. Museums and performing arts per 10,000 people are log(1 + x) transformed."
 )
@@ -163,7 +163,7 @@ cc_var_info <- do.call(rbind, list(
     "IRS Exempt Organizations Business Master File; Census ZCTA-county file 2020",
     "IRS-registered nonprofits (assigned to counties by ZIP code) / population x 1,000; log(1 + x) applied in the app", transform = "log1p"),
   v("Social", "Average household size", "hh_size", "Household size",
-    "Census ACS (inferred)",
+    "Census ACS",
     "Household population / occupied households (published to 2 decimals)"),
   v("Natural", "Share of area that is water", "water_share", "Water area",
     "Census county area 2024",
@@ -192,75 +192,24 @@ cc_var_info <- do.call(rbind, list(
   v("Natural", "Share of area in National Park Service units", "nps_anyunit_share", "NPS land",
     "NPS Administrative Boundaries; Census county area 2024",
     "Area inside any National Park Service unit (parks, historic sites, trails) / county area"),
-  v("Natural", "Mean annual PM2.5 (\u00b5g/m3)", "pm25_mean_ugm3", "PM2.5 mean",
-    "EPA AQS annual concentration by monitor, 2024 (inferred)",
-    "Mean of monitor-site annual mean PM2.5 across sites in the county; reverse-coded", reverse = TRUE),
-  v("Natural", "Highest-site annual PM2.5 (\u00b5g/m3)", "pm25_max_site_ugm3", "PM2.5 worst site",
-    "EPA AQS annual concentration by monitor, 2024 (inferred)",
-    "Maximum of site annual mean PM2.5 across sites in the county; reverse-coded", reverse = TRUE),
-  v("Natural", "Number of PM2.5 monitors", "pm25_n_monitors", "PM2.5 monitors",
-    "EPA AQS, 2024 (inferred)",
-    "Count of PM2.5 monitor sites in the county; blank (no monitoring) = 0", count = TRUE),
-  v("Natural", "Mean annual ozone (ppm)", "o3_mean_ppm", "Ozone mean",
-    "EPA AQS annual concentration by monitor, 2024 (inferred)",
-    "Mean of monitor-site annual mean ozone across sites in the county; reverse-coded", reverse = TRUE),
-  v("Natural", "Ozone 4th-highest daily max (ppm)", "o3_4thmax_ppm", "Ozone 4th max",
-    "EPA AQS, 2024 (inferred)",
-    "4th-highest daily max 8-hour ozone; how sites are combined (max vs mean) is not documented; reverse-coded", reverse = TRUE),
-  v("Natural", "Number of ozone monitors", "o3_n_monitors", "Ozone monitors",
-    "EPA AQS, 2024 (inferred)",
-    "Count of ozone monitor sites in the county; blank (no monitoring) = 0", count = TRUE),
-  v("Natural", "Days with AQI", "aqi_days", "AQI days",
-    "EPA Annual AQI by County, 2024",
-    "EPA 'Days with AQI' (max 366; 2024 was a leap year); blank (no monitoring) = 0", count = TRUE),
-  v("Natural", "Share of days with good air", "aqi_good_share", "Good air days",
-    "EPA Annual AQI by County, 2024",
-    "Good days / aqi_days"),
-  v("Natural", "Days unhealthy for sensitive groups or worse", "aqi_usg_plus_days", "USG+ days",
-    "EPA Annual AQI by County, 2024",
-    "USG + Unhealthy + Very Unhealthy + Hazardous days; reverse-coded", reverse = TRUE),
-  v("Natural", "Share of days unhealthy for sensitive groups or worse", "aqi_usg_plus_share", "USG+ share",
-    "EPA Annual AQI by County, 2024",
-    "aqi_usg_plus_days / aqi_days; reverse-coded", reverse = TRUE),
-  v("Natural", "Median AQI", "aqi_median", "Median AQI",
-    "EPA Annual AQI by County, 2024",
-    "EPA 'Median AQI' as published; reverse-coded", reverse = TRUE),
-  v("Natural", "90th percentile AQI", "aqi_p90", "AQI 90th pct",
-    "EPA Annual AQI by County, 2024",
-    "EPA '90th Percentile AQI' as published; reverse-coded", reverse = TRUE),
-  v("Natural", "Days PM2.5 was main pollutant", "aqi_days_pm25_main", "PM2.5 main days",
-    "EPA Annual AQI by County, 2024",
-    "EPA 'Days PM2.5' as published"),
-  v("Natural", "Days ozone was main pollutant", "aqi_days_ozone_main", "Ozone main days",
-    "EPA Annual AQI by County, 2024",
-    "EPA 'Days Ozone' as published"),
-  v("Natural", "Surveyed soil acres", "soil_surveyed_acres", "Surveyed acres",
-    "USDA NRCS SSURGO (Soil Data Access) (inferred)",
-    "Sum of soil survey map-unit acres in the county; log(1 + x) applied in the app", transform = "log1p"),
   v("Natural", "Soil organic carbon, top 100 cm (kg/m2)", "soil_soc_0_100_kgm2", "SOC 0-100 cm",
-    "USDA NRCS SSURGO (Soil Data Access) (inferred)",
+    "USDA NRCS SSURGO (Soil Data Access)",
     "Soil organic carbon in the top 100 cm, area-weighted over mapped soils (same method as the 0\u201330 cm field)"),
   v("Natural", "Soil erodibility (K factor, whole soil)", "soil_kw_surface", "Erodibility",
-    "USDA NRCS SSURGO (Soil Data Access) (inferred)",
+    "USDA NRCS SSURGO (Soil Data Access)",
     "Area-weighted surface-layer Kw (whole-soil K factor); reverse-coded", reverse = TRUE),
   v("Natural", "Soil loss tolerance (T factor)", "soil_t_factor", "Soil T factor",
-    "USDA NRCS SSURGO (Soil Data Access) (inferred)",
+    "USDA NRCS SSURGO (Soil Data Access)",
     "Area-weighted T factor (1\u20135)"),
   v("Natural", "Share of soils that are prime farmland (including conditional)", "soil_prime_cond_share", "Prime (incl. cond.)",
-    "USDA NRCS SSURGO (Soil Data Access) (inferred)",
+    "USDA NRCS SSURGO (Soil Data Access)",
     "Acres of all prime farmland classes, including 'prime if\u2026' classes / surveyed acres"),
   v("Natural", "Share of soils that are farmland of statewide importance", "soil_statewide_share", "Statewide import.",
-    "USDA NRCS SSURGO (Soil Data Access) (inferred)",
-    "Acres classed as farmland of statewide importance / surveyed acres"),
-  v("Natural", "Share of soils in land capability class I\u2013II", "soil_capI_II_share", "Capability I-II",
-    "USDA NRCS SSURGO (Soil Data Access) (inferred)",
-    "Acres in land capability class I or II / surveyed acres (irrigated vs non-irrigated class not documented)"),
-  v("Natural", "Soil survey coverage", "soil_coverage", "Soil coverage",
-    "USDA NRCS SSURGO (Soil Data Access) (inferred)",
-    "soil_surveyed_acres / county area"),
-  v("Natural", "Total soil organic carbon, top 100 cm (Tg C)", "soil_soc_0_100_TgC", "Total SOC",
     "USDA NRCS SSURGO (Soil Data Access)",
-    "soil_soc_0_100_kgm2 x soil_surveyed_acres x 4,046.86 / 10^9; log(1 + x) applied in the app", transform = "log1p"),
+    "Acres classed as farmland of statewide importance / surveyed acres; each state sets its own criteria, so compare across states with caution"),
+  v("Natural", "Share of soils in land capability class I\u2013II", "soil_capI_II_share", "Capability I-II",
+    "USDA NRCS SSURGO (Soil Data Access)",
+    "Acres in land capability class I or II / surveyed acres (irrigated vs non-irrigated class not documented)"),
   v("Human", "Share with bachelor's degree or higher", "bach_plus", "Bachelor's+",
     "Census ACS 2024",
     "Adults 25+ with a bachelor's or higher / adults 25+"),
@@ -283,10 +232,10 @@ cc_var_info <- do.call(rbind, list(
     "Census ACS 2024",
     "People without health insurance / civilian noninstitutionalized population; reverse-coded", reverse = TRUE),
   v("Human", "Share with high school diploma only", "hs_only", "HS only",
-    "Census ACS (inferred)",
+    "Census ACS",
     "Adults 25+ whose highest level is a high school diploma/GED / adults 25+"),
   v("Human", "Share uninsured, ages 18-64", "uninsured_18_64", "Uninsured 18-64",
-    "Census ACS (inferred)",
+    "Census ACS",
     "People 18\u201364 without health insurance / civilian noninstitutionalized population 18\u201364; reverse-coded", reverse = TRUE),
   v("Cultural", "Racial/ethnic fractionalization", "ethnic_frac", "Fractionalization",
     "Census ACS 2024",
@@ -307,11 +256,11 @@ cc_var_info <- do.call(rbind, list(
     "Census County Business Patterns 2023",
     "Establishments in NAICS 711110, 711130 (theater, music groups) + 711510 (independent artists) / population x 10,000; log(1 + x) applied in the app", transform = "log1p"),
   v("Cultural", "Share minority", "minority_share", "Minority share",
-    "Census ACS (inferred)",
+    "Census ACS",
     "1 - (non-Hispanic white / total population)"),
   v("Cultural", "Share with limited English", "limited_english", "Limited English",
-    "Census ACS (inferred)",
-    "Probably people who speak English less than 'very well' / population 5+ (could instead be limited-English households)")
+    "Census ACS",
+    "Limited-English Households / Total # of Households")
 ))
 var_info <- rbind(var_info, cc_var_info[, names(var_info)])
 
@@ -416,7 +365,7 @@ cc_col_map <- lapply(split(cc_var_info, factor(cc_var_info$capital, levels = c("
                      function(d) setNames(d$col, d$variable))
 
 cc_map_flat  <- setNames(unlist(cc_col_map, use.names = FALSE),
-                        unlist(lapply(cc_col_map, names), use.names = FALSE))
+                         unlist(lapply(cc_col_map, names), use.names = FALSE))
 
 # Value fixes set in cc_var_info: cap at 100, then log(1 + x). Variables not listed there are unchanged.
 apply_tr <- function(x, v) {
@@ -438,7 +387,7 @@ big$State <- sub("^.*, ", "", big$County)
 stopifnot(setequal(names(col_map), var_info$variable[var_info$capital %in% c("Financial", "Built", "Political")]),
           setequal(real_vars_cc,  var_info$variable[!var_info$capital %in% c("Financial", "Built", "Political")]),
           all(c("County", "State", col_map, cc_map_flat, "num_households", "median_hh_income",
-              "low_reliability", "data_quality_note") %in% names(big)))
+                "low_reliability", "data_quality_note") %in% names(big)))
 
 for (col in col_map) big[[col]] <- suppressWarnings(as.numeric(big[[col]]))
 
@@ -690,12 +639,12 @@ sub_map <- function(idx) {
 
 # Fill these in: they appear in the Home page footer
 app_partner  <- "Champlain Valley Office of Economic Opportunity (CVOEO)"
-app_authors  <- "Katie Chiapetta and Skylar Wong"
+app_authors  <- "Katie Chiappetta and Skylar Wong"
 app_advisors <- "Stephanie Davidson and Alex Lyford"
-app_cite     <- "Chiapetta, K., & Wong, S."   # authors as they appear in the citation
+app_cite     <- "Chiappetta, K., & Wong, S."   # authors as they appear in the citation
 app_year     <- "2026"
 app_url      <- "[URL]"
-app_contact  <- "[CONTACT EMAIL]"
+app_contact  <- "alyford@middlebury.edu"
 app_updated  <- "December 9, 2026"
 
 # Optional: put a screenshot of the Index Explorer at www/explorer_screenshot.png
@@ -708,7 +657,7 @@ capital_examples <- c(
   Built     = "Broadband, hospitals, transit, parks",
   Political = "Voter turnout, political contributions",
   Social    = "Homeownership, long-term residents, associations, nonprofits",
-  Natural   = "Water area, farmland, soils, air quality",
+  Natural   = "Water area, farmland, soil quality, soil carbon",
   Human     = "Degrees, employment, health insurance",
   Cultural  = "Diversity, arts workers, museums"
 )
@@ -778,183 +727,183 @@ faq_item <- function(q, a, open = FALSE) {
 }
 
 home_tab <- tabPanel("Home",
-  div(class = "home",
-
-      # Quick start
-      div(class = "cc-hero",
-          div(
-            div(class = "cc-eyebrow", "What to know"),
-            h1("Measure the strengths of every U.S. county across seven community capitals."),
-            p(class = "cc-lead",
-              "The Community Capitals Index combines county data on money, infrastructure, civic life,
+                     div(class = "home",
+                         
+                         # Quick start
+                         div(class = "cc-hero",
+                             div(
+                               div(class = "cc-eyebrow", "What to know"),
+                               h1("Measure the strengths of every U.S. county across seven community capitals."),
+                               p(class = "cc-lead",
+                                 "The Community Capitals Index combines county data on money, infrastructure, civic life,
               social ties, environment, people, and culture into one adjustable score. Weight the
               capitals for your purpose, see where counties stand, and compare them across state lines."),
-            div(style = "margin-top:14px;",
-                actionButton("go_explorer", "Explore a state", class = "cc-btn cc-btn-primary"),
-                actionButton("go_compare", "Compare counties", class = "cc-btn"),
-                actionButton("go_deep", "Dig into one capital", class = "cc-btn"))
-          ),
-          div(class = "cc-shot",
-              if (has_screenshot) {
-                tags$img(src = "explorer_screenshot.png", alt = "Index Explorer map")
-              } else {
-                div(class = "cc-shot-placeholder",
-                    "Screenshot of the Index Explorer map goes here (www/explorer_screenshot.png)")
-              },
-              p(class = "cc-muted", style = "margin:10px 0 0;",
-                "Preview: the Index Explorer colors each county by its overall index."))
-      ),
-
-      # How it works
-      tags$section(
-        h2("How it works"),
-        div(class = "cc-grid",
-            div(class = "cc-card", div(class = "cc-num", "1"), h3("Gather county data"),
-                p(class = "cc-small", paste0(nrow(var_info),
-                  " variables from the Census, CDC, FDIC, FEC, USDA, IRS, and MIT Election Lab, mostly 2020-2025."))),
-            div(class = "cc-card", div(class = "cc-num", "2"), h3("Score each capital"),
-                p(class = "cc-small", "Each capital's variables are combined with principal component
+                               div(style = "margin-top:14px;",
+                                   actionButton("go_explorer", "Explore a state", class = "cc-btn cc-btn-primary"),
+                                   actionButton("go_compare", "Compare counties", class = "cc-btn"),
+                                   actionButton("go_deep", "Dig into one capital", class = "cc-btn"))
+                             ),
+                             div(class = "cc-shot",
+                                 if (has_screenshot) {
+                                   tags$img(src = "explorer_screenshot.png", alt = "Index Explorer map")
+                                 } else {
+                                   div(class = "cc-shot-placeholder",
+                                       "Screenshot of the Index Explorer map goes here (www/explorer_screenshot.png)")
+                                 },
+                                 p(class = "cc-muted", style = "margin:10px 0 0;",
+                                   "Preview: the Index Explorer colors each county by its overall index."))
+                         ),
+                         
+                         # How it works
+                         tags$section(
+                           h2("How it works"),
+                           div(class = "cc-grid",
+                               div(class = "cc-card", div(class = "cc-num", "1"), h3("Gather county data"),
+                                   p(class = "cc-small", paste0(nrow(var_info),
+                                                                " variables from the Census, CDC, FDIC, FEC, USDA, IRS, and MIT Election Lab, mostly 2020-2025."))),
+                               div(class = "cc-card", div(class = "cc-num", "2"), h3("Score each capital"),
+                                   p(class = "cc-small", "Each capital's variables are combined with principal component
                   analysis (PCA) into one score, rescaled 0-100.")),
-            div(class = "cc-card", div(class = "cc-num", "3"), h3("Weight and combine"),
-                p(class = "cc-small", "You set how much each capital matters. The overall index is the
+                               div(class = "cc-card", div(class = "cc-num", "3"), h3("Weight and combine"),
+                                   p(class = "cc-small", "You set how much each capital matters. The overall index is the
                   weighted average of the seven scores.")),
-            div(class = "cc-card", div(class = "cc-num", "4"), h3("Map and compare"),
-                p(class = "cc-small", "See scores on a map, drop variables to test sensitivity, and
+                               div(class = "cc-card", div(class = "cc-num", "4"), h3("Map and compare"),
+                                   p(class = "cc-small", "See scores on a map, drop variables to test sensitivity, and
                   compare any counties nationwide.")))
-      ),
-
-      # The seven capitals
-      tags$section(
-        h2("The seven capitals"),
-        div(class = "cc-grid",
-            lapply(seq_len(nrow(capital_info)), function(i) {
-              cap <- capital_info$capital[i]
-              div(class = "cc-card", h3(cap),
-                  p(class = "cc-small", capital_info$description[i]),
-                  p(class = "cc-muted", style = "margin:0;", capital_examples[[cap]]))
-            }),
-            div(class = "cc-more", actionLink("go_about", "Full variable list and sources")))
-      ),
-
-      # Reading the scores
-      tags$section(class = "cc-callout",
-        h2("Reading the scores"),
-        div(class = "cc-grid-wide",
-            div(h3("Scores are relative, not absolute"),
-                p(class = "cc-small", "Every state has a county at 0 and one at 100. A 0 means lowest in
+                         ),
+                         
+                         # The seven capitals
+                         tags$section(
+                           h2("The seven capitals"),
+                           div(class = "cc-grid",
+                               lapply(seq_len(nrow(capital_info)), function(i) {
+                                 cap <- capital_info$capital[i]
+                                 div(class = "cc-card", h3(cap),
+                                     p(class = "cc-small", capital_info$description[i]),
+                                     p(class = "cc-muted", style = "margin:0;", capital_examples[[cap]]))
+                               }),
+                               div(class = "cc-more", actionLink("go_about", "Full variable list and sources")))
+                         ),
+                         
+                         # Reading the scores
+                         tags$section(class = "cc-callout",
+                                      h2("Reading the scores"),
+                                      div(class = "cc-grid-wide",
+                                          div(h3("Scores are relative, not absolute"),
+                                              p(class = "cc-small", "Every state has a county at 0 and one at 100. A 0 means lowest in
                   the state, not no capital.")),
-            div(h3("State scores and national scores differ"),
-                p(class = "cc-small", "Index Explorer and Capital Deep Dive rank counties within a state.
+                                          div(h3("State scores and national scores differ"),
+                                              p(class = "cc-small", "Index Explorer and Capital Deep Dive rank counties within a state.
                   Compare Counties uses one national PCA, so the same county gets different numbers.")),
-            div(h3("Higher always means more capital"),
-                p(class = "cc-small", "Variables like poverty or no internet are reversed before scoring
+                                          div(h3("Higher always means more capital"),
+                                              p(class = "cc-small", "Variables like poverty or no internet are reversed before scoring
                   so the direction is consistent.")),
-            div(h3("Your weights change the ranking"),
-                p(class = "cc-small", "The overall index reflects the weights you choose. There is no
+                                          div(h3("Your weights change the ranking"),
+                                              p(class = "cc-small", "The overall index reflects the weights you choose. There is no
                   single correct ranking.")))
-      ),
-
-      # Intended users and uses
-      tags$section(class = "cc-split",
-        div(h2("Intended users and uses"),
-            p(class = "cc-small", strong("Community action agencies: "),
-              "find counties with low human and financial capital to target outreach."),
-            p(class = "cc-small", strong("Planners and local officials: "),
-              "see which strengths a county can build on, not only its needs."),
-            p(class = "cc-small", strong("Project evaluators: "),
-              "weight natural and political capital more heavily when reviewing a project like a mine."),
-            p(class = "cc-small", strong("Researchers and students: "),
-              "test how sensitive rankings are to variables and weights.")),
-        div(class = "cc-card", style = "align-self:flex-start;",
-            h3("Not intended for"),
-            tags$ul(class = "cc-small",
-                    tags$li("Ranking quality of life or how good a place is to live"),
-                    tags$li("Sole basis for funding or eligibility decisions"),
-                    tags$li("Conclusions about individuals or neighborhoods within a county")))
-      ),
-
-      # How-to guides
-      tags$section(
-        h2("How-to guides"),
-        div(class = "cc-grid-wide",
-            guide_card("Index Explorer", "Set weights and read the map",
-                       "Pick a state, move the sliders, and hover a county for its index and rank.",
-                       c("Choose a state from the State menu. The other tabs use this state too.",
-                         "Move the capital sliders. Weights are rescaled to add to 1 (shown under the sliders).",
-                         "Hover a county to see its index value, its rank in the state, and any data warning.",
-                         "Press Reset to equal weights to start over.")),
-            guide_card("Capital Deep Dive", "Drop variables and see what changes",
-                       "Uncheck a variable to see its effect on scores, contributions, and the index.",
-                       c("Choose a capital in the top right. The state is the one picked on the Index Explorer.",
-                         "Uncheck variables in the sidebar. Each capital needs at least 2.",
-                         "The contribution chart shows each variable's share of the capital score.",
-                         "Your choices also change the Index Explorer map and the Compare Counties scores.")),
-            guide_card("Capital Deep Dive", "Read the biplot",
-                       "Right means more capital. Arrows show which variables pull counties which way.",
-                       c("The horizontal axis (PC1) is the capital score: further right means more capital.",
-                         "Arrows point toward higher values of a variable; reversed variables are flipped.",
-                         "Gray dots are every county in the state. One county is labeled to start; type to add up to 8.",
-                         "The vertical axis is a second pattern that is not scored.",
-                         "In states with fewer than 8 counties, read the biplot with caution.")),
-            guide_card("Compare Counties", "Compare counties across states",
-                       "Pick up to 8 counties. Variables checked in the Deep Dive also apply here.",
-                       c("Click the county box and type to search for a county in any state.",
-                         "Keep typing to add more counties (up to 8); click the x on a county to remove it.",
-                         "Set the capital weights. These are separate from the Index Explorer weights.",
-                         "The table shows each county's rank among your picks and its national rank.",
-                         "Scores here come from one national PCA, so they differ from the state tabs.")),
-            guide_card("All tabs", "Understand data warnings",
-                       "What the warning icon means and when to treat a score with caution.",
-                       c("A yellow banner on the Index Explorer counts the counties with warnings in the state.",
-                         "Those counties are listed under the map, and their hover labels show the warning.",
-                         "Warnings mean small samples or estimated, modeled, or adjusted values.",
-                         "Treat a flagged county's score as approximate, especially small differences.")),
-            guide_card("Worked example", "Evaluating a mining project",
-                       "A step-by-step scenario using custom weights in one state.",
-                       c("On the Index Explorer, choose the state where the project is proposed.",
-                         "Raise the Natural and Political sliders and lower the others.",
-                         "Hover the counties near the site to see how they rank under these weights.",
-                         "In the Capital Deep Dive, open Natural to see which variables drive those scores.",
-                         "On Compare Counties, compare the site's county with similar counties in other states.")))
-      ),
-
-      # Limitations and FAQ
-      tags$section(class = "cc-split",
-        div(h2("Limitations"),
-            tags$ul(class = "cc-small",
-                    tags$li("Small counties have noisy survey and election data; turnout is smoothed toward the state average."),
-                    tags$li("Some missing values are filled with the state median or modeled."),
-                    tags$li("Data years range from 2020 to 2025 across sources."),
-                    tags$li("PCA is less stable in states with few counties."),
-                    tags$li("Natural capital includes air-quality variables that exist only for counties with monitors; the rest are filled with the state median."),
-                    tags$li("Alaska and Hawaii are not mapped. Connecticut uses its planning regions."),
-                    tags$li("Some variable choices involve value judgments."))),
-        div(h2("Frequently asked questions"),
-            faq_item("Why did my county's score change between tabs?",
-                     "The Compare Counties tab scores counties against the whole country; the other tabs
+                         ),
+                         
+                         # Intended users and uses
+                         tags$section(class = "cc-split",
+                                      div(h2("Intended users and uses"),
+                                          p(class = "cc-small", strong("Community action agencies: "),
+                                            "find counties with low human and financial capital to target outreach."),
+                                          p(class = "cc-small", strong("Planners and local officials: "),
+                                            "see which strengths a county can build on, not only its needs."),
+                                          p(class = "cc-small", strong("Project evaluators: "),
+                                            "weight natural and political capital more heavily when reviewing a project like a mine."),
+                                          p(class = "cc-small", strong("Researchers and students: "),
+                                            "test how sensitive rankings are to variables and weights.")),
+                                      div(class = "cc-card", style = "align-self:flex-start;",
+                                          h3("Not intended for"),
+                                          tags$ul(class = "cc-small",
+                                                  tags$li("Ranking quality of life or how good a place is to live"),
+                                                  tags$li("Sole basis for funding or eligibility decisions"),
+                                                  tags$li("Conclusions about individuals or neighborhoods within a county")))
+                         ),
+                         
+                         # How-to guides
+                         tags$section(
+                           h2("How-to guides"),
+                           div(class = "cc-grid-wide",
+                               guide_card("Index Explorer", "Set weights and read the map",
+                                          "Pick a state, move the sliders, and hover a county for its index and rank.",
+                                          c("Choose a state from the State menu. The other tabs use this state too.",
+                                            "Move the capital sliders. Weights are rescaled to add to 1 (shown under the sliders).",
+                                            "Hover a county to see its index value, its rank in the state, and any data warning.",
+                                            "Press Reset to equal weights to start over.")),
+                               guide_card("Capital Deep Dive", "Drop variables and see what changes",
+                                          "Uncheck a variable to see its effect on scores, contributions, and the index.",
+                                          c("Choose a capital in the top right. The state is the one picked on the Index Explorer.",
+                                            "Uncheck variables in the sidebar. Each capital needs at least 2.",
+                                            "The contribution chart shows each variable's share of the capital score.",
+                                            "Your choices also change the Index Explorer map and the Compare Counties scores.")),
+                               guide_card("Capital Deep Dive", "Read the biplot",
+                                          "Right means more capital. Arrows show which variables pull counties which way.",
+                                          c("The horizontal axis (PC1) is the capital score: further right means more capital.",
+                                            "Arrows point toward higher values of a variable; reversed variables are flipped.",
+                                            "Gray dots are every county in the state. One county is labeled to start; type to add up to 8.",
+                                            "The vertical axis is a second pattern that is not scored.",
+                                            "In states with fewer than 8 counties, read the biplot with caution.")),
+                               guide_card("Compare Counties", "Compare counties across states",
+                                          "Pick up to 8 counties. Variables checked in the Deep Dive also apply here.",
+                                          c("Click the county box and type to search for a county in any state.",
+                                            "Keep typing to add more counties (up to 8); click the x on a county to remove it.",
+                                            "Set the capital weights. These are separate from the Index Explorer weights.",
+                                            "The table shows each county's rank among your picks and its national rank.",
+                                            "Scores here come from one national PCA, so they differ from the state tabs.")),
+                               guide_card("All tabs", "Understand data warnings",
+                                          "What the warning icon means and when to treat a score with caution.",
+                                          c("A yellow banner on the Index Explorer counts the counties with warnings in the state.",
+                                            "Those counties are listed under the map, and their hover labels show the warning.",
+                                            "Warnings mean small samples or estimated, modeled, or adjusted values.",
+                                            "Treat a flagged county's score as approximate, especially small differences.")),
+                               guide_card("Worked example", "Evaluating a mining project",
+                                          "A step-by-step scenario using custom weights in one state.",
+                                          c("On the Index Explorer, choose the state where the project is proposed.",
+                                            "Raise the Natural and Political sliders and lower the others.",
+                                            "Hover the counties near the site to see how they rank under these weights.",
+                                            "In the Capital Deep Dive, open Natural to see which variables drive those scores.",
+                                            "On Compare Counties, compare the site's county with similar counties in other states.")))
+                         ),
+                         
+                         # Limitations and FAQ
+                         tags$section(class = "cc-split",
+                                      div(h2("Limitations"),
+                                          tags$ul(class = "cc-small",
+                                                  tags$li("Small counties have noisy survey and election data; turnout is smoothed toward the state average."),
+                                                  tags$li("Some missing values are filled with the state median or modeled."),
+                                                  tags$li("Data years range from 2020 to 2025 across sources."),
+                                                  tags$li("PCA is less stable in states with few counties."),
+                                                  tags$li("Natural capital leaves out air quality: EPA monitors cover only about 30% of counties, mostly larger ones. Soil values are less reliable where little of the county has a soil survey."),
+                                                  tags$li("Alaska and Hawaii are not mapped. Connecticut uses its planning regions."),
+                                                  tags$li("Some variable choices involve value judgments."))),
+                                      div(h2("Frequently asked questions"),
+                                          faq_item("Why did my county's score change between tabs?",
+                                                   "The Compare Counties tab scores counties against the whole country; the other tabs
                      score them against their own state.", open = TRUE),
-            faq_item("Why does a well-off county score low on a capital?",
-                     "Scores are relative to the state, and each capital measures something different
+                                          faq_item("Why does a well-off county score low on a capital?",
+                                                   "Scores are relative to the state, and each capital measures something different
                      from income. A wealthy rural county can still have few transit stops or hospitals.
                      The Capital Deep Dive shows which variables drive a score."),
-            faq_item("Why isn't my state on the map?",
-                     "Alaska and Hawaii have no county outlines in the map data, so they are not offered on
+                                          faq_item("Why isn't my state on the map?",
+                                                   "Alaska and Hawaii have no county outlines in the map data, so they are not offered on
                      the Index Explorer. Their counties still appear in the Compare Counties table and chart."),
-            faq_item("Can I download the data?",
-                     "The app does not have a download option. Every source is listed on the About & Methods tab."))
-      ),
-
-      # Footer
-      div(class = "cc-footer",
-          div(strong("About this tool"),
-              p(paste0("Built for STAT 711 with ", app_partner, ".")),
-              p(paste0("Created by ", app_authors, ", with guidance and assistance from ", app_advisors, ".")),
-              p(paste("Last updated", app_updated, "· Data through 2025"))),
-          div(strong("How to cite"),
-              p(paste0(app_cite, " (", app_year, "). Community Capitals Index [Shiny app]. ", app_url))),
-          div(strong("Contact"),
-              p(paste("Questions or feedback:", app_contact))))
-  )
+                                          faq_item("Can I download the data?",
+                                                   "The app does not have a download option. Every source is listed on the About & Methods tab."))
+                         ),
+                         
+                         # Footer
+                         div(class = "cc-footer",
+                             div(strong("About this tool"),
+                                 p(paste0("Built for STAT 711 with ", app_partner, ".")),
+                                 p(paste0("Created by ", app_authors, ", with guidance and assistance from ", app_advisors, ".")),
+                                 p(paste("Last updated", app_updated, "· Data through 2025"))),
+                             div(strong("How to cite"),
+                                 p(paste0(app_cite, " (", app_year, "). Community Capitals Index [Shiny app]. ", app_url))),
+                             div(strong("Contact"),
+                                 p(paste("Questions or feedback:", app_contact))))
+                     )
 )
 
 # UI
@@ -963,9 +912,9 @@ ui <- navbarPage(
   "Community Capitals",
   id = "nav",
   header = tags$head(tags$style(HTML(home_css))),
-
+  
   home_tab,
-
+  
   # Index explorer
   tabPanel("Index Explorer",
            div(style = "background-color:#2e7d6b; color:white; padding:15px; margin-bottom:15px; border-radius:5px;",
@@ -1157,7 +1106,7 @@ server <- function(input, output, session) {
   observeEvent(input$go_deep,     updateNavbarPage(session, "nav", selected = "Capital Deep Dive"))
   observeEvent(input$go_compare,  updateNavbarPage(session, "nav", selected = "Compare Counties"))
   observeEvent(input$go_about,    updateNavbarPage(session, "nav", selected = "About & Methods"))
-
+  
   # the selected state's counties, map, and data
   sel_state <- reactive({ state_data[[req(input$state)]] })
   
