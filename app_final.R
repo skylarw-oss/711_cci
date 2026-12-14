@@ -7,6 +7,1080 @@ library(ggplot2)
 library(ggrepel)
 library(DT)        # searchable, sortable results table with download buttons (County Lookup)
 
+# ==============================================================================
+# "Understanding PCA" walkthrough (Methodology > Understanding PCA subtab)
+# A step-by-step, plain-language explanation of PCA and biplots using the
+# Human capital measures for Vermont counties. Everything here is prefixed
+# pcaw_ so it can't clash with the rest of the app.
+# ==============================================================================
+
+# ---- Defaults ----------------------------------------------------------------
+pcaw_default_vars <- c("bach_plus", "hs_or_higher", "hs_only", "lfp", "employed",
+                       "pop_18_64", "dropout_16_19", "uninsured_18_64", "uninsured")
+
+pcaw_default_labels <- c(bach_plus = "Bachelor's+", hs_or_higher = "HS or higher",
+                         hs_only = "HS only", lfp = "Labor force participation",
+                         employed = "Employed", pop_18_64 = "Age 18-64",
+                         dropout_16_19 = "Dropouts 16-19",
+                         uninsured_18_64 = "Uninsured 18-64",
+                         uninsured = "Uninsured (all ages)")
+
+pcaw_cols <- c(blue = "#257de0", orange = "#f47230", green = "#00a888",
+               dark_orange = "#993c1d")
+
+pcaw_theme <- function(base_size = 14) {
+  theme_minimal(base_size = base_size) +
+    theme(panel.grid.minor = element_blank(),
+          plot.title = element_text(face = "bold", size = rel(1.05)),
+          plot.caption = element_text(size = rel(0.85), hjust = 0, colour = "grey25"),
+          legend.position = "top",
+          plot.title.position = "plot", plot.caption.position = "plot")
+}
+
+pcaw_zero_lines <- function() {
+  list(geom_hline(yintercept = 0, colour = "grey85"),
+       geom_vline(xintercept = 0, colour = "grey85"))
+}
+
+# ---- Small formatting helpers ------------------------------------------------
+pcaw_wrap <- function(x, w = 50) {
+  if (is.null(x)) return(NULL)
+  paste(strwrap(x, w), collapse = "\n")
+}
+pcaw_pct  <- function(x, d = 0) paste0(formatC(100 * x, format = "f", digits = d), "%")
+pcaw_val  <- function(x, d = 1) paste0(formatC(x, format = "f", digits = d), "%")
+pcaw_num  <- function(x, d = 2) formatC(x, format = "f", digits = d)
+pcaw_snum <- function(x, d = 2) ifelse(x >= 0, paste0("+", pcaw_num(x, d)), pcaw_num(x, d))
+pcaw_list <- function(x) {
+  x <- paste0("<b>", x, "</b>")
+  if (length(x) <= 1) return(x)
+  paste0(paste(x[-length(x)], collapse = ", "), " and ", x[length(x)])
+}
+
+# ==============================================================================
+# Computation (no Shiny here, so it can be tested on its own)
+# ==============================================================================
+pcaw_compute <- function(data, state = "Vermont", vars = pcaw_default_vars,
+                         var_labels = pcaw_default_labels,
+                         two_vars = c("bach_plus", "hs_or_higher"),
+                         threshold = 0.80) {
+  st_col <- if ("state" %in% names(data)) "state" else "State"
+  d <- as.data.frame(data[data[[st_col]] == state, , drop = FALSE])
+  if (nrow(d) < 3) stop("Fewer than 3 counties found for ", state)
+  miss <- setdiff(vars, names(d))
+  if (length(miss)) stop("Missing columns: ", paste(miss, collapse = ", "))
+  
+  lab <- sub(" County(,.*)?$", "", d$County)
+  num <- as.data.frame(lapply(d[, vars, drop = FALSE], function(x) {
+    x <- suppressWarnings(as.numeric(x))
+    x[is.na(x)] <- median(x, na.rm = TRUE)     # same rule as the rest of the app
+    x
+  }))
+  if (anyNA(num)) stop("A PCA measure is blank for every county in ", state)
+  # Show everything as percentages, whether stored as 0-1 or 0-100
+  # (standardizing removes the difference, so the PCA itself is unaffected)
+  pct <- as.data.frame(lapply(num, function(v) if (max(v) <= 1) v * 100 else v))
+  names(pct) <- vars
+  nice <- var_labels[vars]
+  
+  # PCA signs are arbitrary. Flip each component so its biggest loading is positive.
+  orient <- function(p) {
+    s <- apply(p$rotation, 2, function(v) sign(v[which.max(abs(v))]))
+    p$rotation <- sweep(p$rotation, 2, s, `*`)
+    p$x <- sweep(p$x, 2, s, `*`)
+    p
+  }
+  
+  # ---- Two-measure version (steps 2-5) ----
+  X2 <- scale(pct[, two_vars])
+  p2 <- prcomp(X2)
+  # Fixed orientation: PC1 rises with the first measure, PC2 with the second
+  if (p2$rotation[1, 1] < 0) { p2$rotation[, 1] <- -p2$rotation[, 1]; p2$x[, 1] <- -p2$x[, 1] }
+  if (p2$rotation[2, 2] < 0) { p2$rotation[, 2] <- -p2$rotation[, 2]; p2$x[, 2] <- -p2$x[, 2] }
+  ve2 <- p2$sdev^2 / sum(p2$sdev^2)
+  lim2 <- max(abs(X2), abs(p2$x)) * 1.25
+  
+  # ---- All measures ----
+  Z   <- scale(pct)
+  pca <- orient(prcomp(pct, center = TRUE, scale. = TRUE))
+  ve  <- pca$sdev^2 / sum(pca$sdev^2)
+  n_keep <- which(cumsum(ve) >= threshold - 1e-9)[1]
+  
+  S <- data.frame(x = pca$x[, 1], y = pca$x[, 2], lab = lab)
+  
+  # Arrows: each measure's correlation with PC1 and PC2, stretched to fit the map
+  A <- data.frame(feature = vars,
+                  x = pca$rotation[, 1] * pca$sdev[1],
+                  y = pca$rotation[, 2] * pca$sdev[2])
+  A$lab <- nice[A$feature]
+  A$len <- sqrt(A$x^2 + A$y^2)
+  mult  <- 0.85 * max(abs(c(S$x, S$y))) / max(A$len)
+  A$bx  <- A$x * mult
+  A$by  <- A$y * mult
+  # Same limits on all biplot steps so they line up; includes the "perfect fit" circle
+  blim <- max(abs(c(S$x, S$y, A$bx, A$by)), mult) * 1.15
+  
+  list(state = state, lab = lab, vars = vars, nice = nice, pct = pct, Z = Z,
+       two_vars = two_vars, X2 = X2, p2 = p2, ve2 = ve2, lim2 = lim2,
+       pca = pca, ve = ve, n_keep = n_keep, threshold = threshold,
+       S = S, A = A, mult = mult, blim = blim)
+}
+
+# Measures that matter most for component k (largest absolute loadings)
+pcaw_top <- function(res, k, n = 3, cutoff = 0.25) {
+  r <- res$pca$rotation[, k]
+  o <- order(abs(r), decreasing = TRUE)
+  big <- o[abs(r[o]) >= cutoff]
+  if (length(big) < 2) big <- o[1:min(n, length(o))]
+  list(pos = unname(res$nice[names(r)[big][r[big] > 0]]),
+       neg = unname(res$nice[names(r)[big][r[big] < 0]]))
+}
+
+# ==============================================================================
+# Plots
+# ==============================================================================
+
+# ---- Intro: standardizing ----
+pcaw_plot_standardize <- function(res, bs = 14) {
+  tv <- res$two_vars
+  long <- do.call(rbind, lapply(tv, function(v) {
+    raw <- res$pct[[v]]; z <- as.numeric(scale(raw))
+    rbind(data.frame(var = res$nice[[v]], panel = "Original (% of people)", val = raw,
+                     avg = mean(raw), lab = res$lab),
+          data.frame(var = res$nice[[v]], panel = "Standardized (typical gaps)",
+                     val = z, avg = 0, lab = res$lab))
+  }))
+  long$var <- factor(long$var, levels = rev(res$nice[tv]))
+  long$panel <- factor(long$panel, levels = unique(long$panel))
+  # Label only the highest and lowest county for each measure
+  ends <- do.call(rbind, lapply(split(long, list(long$var, long$panel)), function(g)
+    g[c(which.min(g$val), which.max(g$val)), ]))
+  avg <- unique(long[, c("var", "panel", "avg")])
+  
+  ggplot(long, aes(val, var)) +
+    geom_point(data = avg, aes(avg, var), shape = 124, size = 11, colour = "grey45") +
+    geom_point(colour = pcaw_cols[["blue"]], size = 3.2, alpha = 0.75) +
+    geom_text_repel(data = ends, aes(label = lab), size = 3.3, colour = "grey30",
+                    nudge_y = 0.3, direction = "x", seed = 1, segment.colour = "grey70") +
+    facet_wrap(~panel, scales = "free_x") +
+    labs(x = NULL, y = NULL, title = "Same counties, same order, new ruler",
+         caption = pcaw_wrap("Grey tick = the average county. Each dot is one county. Only the highest and lowest counties are labelled.", 68)) +
+    pcaw_theme(bs) +
+    theme(panel.spacing = unit(2, "lines"), strip.text = element_text(face = "bold"))
+}
+
+# ---- Steps 2-5: the idea with two measures ----
+pcaw_scatter2 <- function(res, d, xl, yl, bs) {
+  lim <- res$lim2
+  ggplot(d, aes(x, y)) + pcaw_zero_lines() +
+    geom_point(colour = pcaw_cols[["blue"]], size = 3.5) +
+    geom_text_repel(aes(label = lab), size = 3.6, colour = "grey30",
+                    seed = 1, min.segment.length = 0.3) +
+    coord_equal(xlim = c(-lim, lim), ylim = c(-lim, lim)) +
+    labs(x = xl, y = yl) +
+    pcaw_theme(bs)
+}
+
+pcaw_pc_arrows <- function(arr) {
+  list(
+    geom_segment(data = arr, aes(x = -xend, y = -yend, xend = xend, yend = yend, colour = pc),
+                 inherit.aes = FALSE, linewidth = 1.4,
+                 arrow = arrow(length = unit(0.25, "cm"), ends = "both")),
+    geom_text(data = arr, aes(x = xend * 1.18, y = yend * 1.18, label = pc, colour = pc),
+              inherit.aes = FALSE, fontface = "bold", size = 5.5),
+    scale_colour_manual(values = c(PC1 = pcaw_cols[["orange"]], PC2 = pcaw_cols[["green"]]),
+                        guide = "none")
+  )
+}
+
+pcaw_axis_labels <- function(res) {
+  c(paste(res$nice[[res$two_vars[1]]], "(standardized)"),
+    paste(res$nice[[res$two_vars[2]]], "(standardized)"))
+}
+
+pcaw_plot_s1 <- function(res, bs = 14) {
+  al <- pcaw_axis_labels(res)
+  pts <- data.frame(x = res$X2[, 1], y = res$X2[, 2], lab = res$lab)
+  pcaw_scatter2(res, pts, al[1], al[2], bs) +
+    labs(title = sprintf("%s and %s rise together",
+                         res$nice[[res$two_vars[1]]], res$nice[[res$two_vars[2]]]))
+}
+
+pcaw_plot_s2 <- function(res, bs = 14) {
+  al <- pcaw_axis_labels(res)
+  pts <- data.frame(x = res$X2[, 1], y = res$X2[, 2], lab = res$lab)
+  sd2 <- res$p2$sdev
+  arr <- data.frame(pc = c("PC1", "PC2"),
+                    xend = res$p2$rotation[1, ] * sd2 * 2,
+                    yend = res$p2$rotation[2, ] * sd2 * 2)
+  pcaw_scatter2(res, pts, al[1], al[2], bs) + pcaw_pc_arrows(arr) +
+    labs(title = "PC1 follows the direction where counties differ most")
+}
+
+pcaw_plot_s3 <- function(res, bs = 14) {
+  rot <- data.frame(x = res$p2$x[, 1], y = res$p2$x[, 2], lab = res$lab)
+  sd2 <- res$p2$sdev
+  arr <- data.frame(pc = c("PC1", "PC2"), xend = c(sd2[1] * 2, 0), yend = c(0, sd2[2] * 2))
+  pcaw_scatter2(res, rot, "PC1", "PC2", bs) + pcaw_pc_arrows(arr) +
+    labs(title = "Rotate the axes so PC1 lies flat")
+}
+
+pcaw_plot_s4 <- function(res, bs = 14) {
+  lim <- res$lim2
+  rot <- data.frame(x = res$p2$x[, 1], y = res$p2$x[, 2], lab = res$lab)
+  # Alternate labels above and below the line so they don't collide
+  rot$ny <- c(1, -1, 2, -2)[(rank(rot$x, ties.method = "first") - 1) %% 4 + 1] * lim / 5
+  ggplot(rot) +
+    geom_hline(yintercept = 0, colour = "grey80") +
+    geom_point(aes(x, y), colour = pcaw_cols[["blue"]], alpha = 0.2, size = 3.5) +
+    geom_segment(aes(x = x, y = y, xend = x, yend = 0), colour = pcaw_cols[["orange"]], alpha = 0.6) +
+    geom_point(aes(x, 0), colour = pcaw_cols[["blue"]], size = 3.5) +
+    geom_text_repel(aes(x, 0, label = lab), nudge_y = rot$ny, direction = "x",
+                    size = 3.4, colour = "grey30", seed = 1, segment.colour = "grey75") +
+    coord_equal(xlim = c(-lim, lim), ylim = c(-lim, lim)) +
+    labs(x = "PC1 score", y = NULL,
+         title = "Drop PC2 and each county becomes one number") +
+    pcaw_theme(bs) +
+    theme(axis.text.y = element_blank(), panel.grid.major.y = element_blank())
+}
+
+# ---- Step 6: scree plot ----
+pcaw_plot_scree <- function(res, bs = 14) {
+  ve <- res$ve
+  lv <- paste0("PC", seq_along(ve))
+  sc <- data.frame(pc = factor(lv, levels = lv), var = ve, cum = cumsum(ve))
+  nk <- res$n_keep
+  ggplot(sc, aes(pc)) +
+    geom_col(aes(y = var), fill = pcaw_cols[["blue"]], width = 0.6) +
+    geom_text(aes(y = var, label = pcaw_pct(var)), vjust = -0.5, size = 3.4, colour = "grey25") +
+    geom_line(aes(y = cum, group = 1), colour = pcaw_cols[["orange"]], linewidth = 1.2) +
+    geom_point(aes(y = cum), colour = pcaw_cols[["orange"]], size = 3) +
+    annotate("label", x = nk, y = sc$cum[nk], label = paste("Running total:", pcaw_pct(sc$cum[nk])),
+             hjust = -0.12, vjust = 1.3, size = 3.6, colour = pcaw_cols[["dark_orange"]],
+             label.size = 0, fill = "white") +
+    geom_hline(yintercept = res$threshold, linetype = "dashed", colour = "grey40") +
+    annotate("text", x = nrow(sc) + 0.4, y = res$threshold, label = pcaw_pct(res$threshold),
+             vjust = -0.6, hjust = 1, colour = "grey40") +
+    scale_y_continuous(labels = function(x) pcaw_pct(x), limits = c(0, 1.02)) +
+    labs(x = NULL, y = "Share of the differences between counties",
+         title = sprintf("%d components capture %s of the variation", nk, pcaw_pct(sc$cum[nk])),
+         caption = "Blue bars: what each component adds.  Orange line: running total.") +
+    pcaw_theme(bs)
+}
+
+# ---- Step 7: loadings, PC1 and PC2 ----
+pcaw_plot_loadings <- function(res, pc_names, bs = 14) {
+  r <- res$pca$rotation
+  L <- data.frame(feature = res$nice[rownames(r)], PC1 = r[, 1], PC2 = r[, 2])
+  L <- L[order(abs(L$PC1), decreasing = TRUE), ]
+  Ll <- rbind(data.frame(feature = L$feature, pc = "PC1", loading = L$PC1),
+              data.frame(feature = L$feature, pc = "PC2", loading = L$PC2))
+  Ll$feature <- factor(Ll$feature, levels = rev(L$feature))
+  ggplot(Ll, aes(loading, feature, fill = pc)) +
+    geom_vline(xintercept = 0, colour = "grey50") +
+    geom_col(position = position_dodge(width = 0.75), width = 0.7) +
+    scale_fill_manual(values = c(PC1 = pcaw_cols[["blue"]], PC2 = pcaw_cols[["orange"]]),
+                      name = NULL) +
+    scale_x_continuous(limits = c(-1, 1) * max(0.6, max(abs(Ll$loading)) * 1.05)) +
+    annotate("text", x = -Inf, y = Inf, label = "< pulls score negative",
+             hjust = -0.05, vjust = -0.6, size = 3.3, colour = "grey40") +
+    annotate("text", x = Inf, y = Inf, label = "pushes score positive >",
+             hjust = 1.05, vjust = -0.6, size = 3.3, colour = "grey40") +
+    coord_cartesian(clip = "off") +
+    labs(x = "Loading (weight in the recipe)", y = NULL,
+         title = pcaw_wrap(sprintf("PC1 is about %s. PC2 is about %s.", pc_names[1], pc_names[2]))) +
+    pcaw_theme(bs) +
+    theme(legend.box.margin = margin(b = 12))
+}
+
+# ---- Step 8: loadings heat map, PC1-PC4 ----
+pcaw_plot_heatmap <- function(res, n_pc = 4, bs = 14) {
+  n_pc <- min(n_pc, ncol(res$pca$rotation))
+  r <- res$pca$rotation[, 1:n_pc, drop = FALSE]
+  ord <- order(r[, 1])
+  df <- data.frame(feature = rep(res$nice[rownames(r)], n_pc),
+                   pc = rep(sprintf("PC%d\n(%s)", 1:n_pc, pcaw_pct(res$ve[1:n_pc])),
+                            each = nrow(r)),
+                   loading = as.vector(r))
+  df$feature <- factor(df$feature, levels = res$nice[rownames(r)][ord])
+  m <- max(abs(df$loading))
+  ggplot(df, aes(pc, feature, fill = loading)) +
+    geom_tile(colour = "white", linewidth = 1.5) +
+    geom_text(aes(label = pcaw_num(loading), fontface = ifelse(abs(loading) >= 0.3, "bold", "plain"),
+                  colour = abs(loading) >= 0.6 * m), size = 4) +
+    scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "grey15"), guide = "none") +
+    scale_fill_gradient2(low = pcaw_cols[["orange"]], mid = "grey96", high = pcaw_cols[["blue"]],
+                         midpoint = 0, limits = c(-m, m), name = "Loading") +
+    scale_x_discrete(position = "top") +
+    labs(x = NULL, y = NULL,
+         title = pcaw_wrap("Read down a column to see what each component is made of"),
+         caption = pcaw_wrap("Blue = higher values push the score up. Orange = higher values push it down. Bold = loadings of 0.3 or more in size.", 68)) +
+    pcaw_theme(bs) +
+    theme(panel.grid = element_blank(), legend.position = "none",
+          axis.text.x = element_text(face = "bold"))
+}
+
+# ---- Step 9: how a county's score is built ----
+pcaw_contrib <- function(res, county, k) {
+  i <- match(county, res$lab)
+  z <- res$Z[i, ]
+  w <- res$pca$rotation[, k]
+  data.frame(feature = res$nice[names(w)], value = unlist(res$pct[i, names(w)]),
+             avg = colMeans(res$pct)[names(w)], z = z[names(w)], w = w,
+             contrib = z[names(w)] * w, stringsAsFactors = FALSE)
+}
+
+pcaw_plot_score <- function(res, county, k = 1, bs = 14) {
+  cd <- pcaw_contrib(res, county, k)
+  cd <- cd[order(abs(cd$contrib), decreasing = TRUE), ]
+  cd$end   <- cumsum(cd$contrib)
+  cd$start <- cd$end - cd$contrib
+  total <- sum(cd$contrib)
+  n <- nrow(cd)
+  cd$ypos <- rev(seq_len(n)) + 1
+  cd$dir <- ifelse(cd$contrib >= 0, "Pushes score up", "Pulls score down")
+  tot <- data.frame(start = 0, end = total, ypos = 1)
+  levs <- c("Total score", rev(cd$feature))
+  rng <- range(c(0, cd$start, cd$end)); pad <- diff(rng) * 0.18
+  
+  ggplot() +
+    geom_vline(xintercept = 0, colour = "grey50") +
+    geom_segment(data = cd[-n, ], aes(x = end, xend = end, y = ypos - 0.35, yend = ypos - 0.65),
+                 colour = "grey60", linewidth = 0.4) +
+    geom_rect(data = cd, aes(xmin = start, xmax = end, ymin = ypos - 0.35, ymax = ypos + 0.35,
+                             fill = dir)) +
+    geom_text(data = cd, aes(x = pmax(start, end), y = ypos, label = pcaw_snum(contrib)),
+              hjust = -0.15, size = 3.5, colour = "grey25") +
+    geom_rect(data = tot, aes(xmin = start, xmax = end, ymin = ypos - 0.35, ymax = ypos + 0.35),
+              fill = "grey30") +
+    geom_text(data = tot, aes(x = pmax(start, end), y = ypos, label = pcaw_snum(end)),
+              hjust = -0.15, size = 3.8, fontface = "bold") +
+    scale_y_continuous(breaks = seq_along(levs), labels = levs, expand = expansion(add = 0.5)) +
+    scale_x_continuous(limits = c(rng[1] - pad * 0.3, rng[2] + pad)) +
+    scale_fill_manual(values = c(`Pushes score up` = pcaw_cols[["blue"]],
+                                 `Pulls score down` = pcaw_cols[["orange"]]),
+                      limits = c("Pushes score up", "Pulls score down"), drop = FALSE, name = NULL) +
+    labs(x = sprintf("Running total of %s's PC%d score", county, k), y = NULL,
+         title = pcaw_wrap(sprintf("%s's PC%d score, one measure at a time", county, k))) +
+    pcaw_theme(bs) +
+    theme(panel.grid.major.y = element_blank())
+}
+
+# ---- Step 10: counties on PC1 and PC2 ----
+pcaw_axes <- function(res) {
+  labs(x = sprintf("PC1 (%s of variation)", pcaw_pct(res$ve[1])),
+       y = sprintf("PC2 (%s)", pcaw_pct(res$ve[2])))
+}
+
+pcaw_county_layer <- function(res) {
+  list(geom_point(data = res$S, aes(x, y), colour = pcaw_cols[["blue"]], size = 3.5),
+       geom_text_repel(data = res$S, aes(x, y, label = lab), size = 3.8,
+                       colour = "grey20", seed = 2, box.padding = 0.4))
+}
+
+pcaw_plot_map <- function(res, bs = 14) {
+  S <- res$S
+  ggplot() + pcaw_zero_lines() + pcaw_county_layer(res) + pcaw_axes(res) +
+    coord_equal() +
+    labs(title = pcaw_wrap(sprintf("%s and %s sit at opposite ends of PC1",
+                                   S$lab[which.max(S$x)], S$lab[which.min(S$x)]))) +
+    pcaw_theme(bs)
+}
+
+# ---- Steps 11-13: biplot build-up ----
+pcaw_frame <- function(res) {
+  coord_equal(xlim = c(-res$blim, res$blim), ylim = c(-res$blim, res$blim))
+}
+pcaw_arrow <- function() arrow(length = unit(0.22, "cm"))
+
+pcaw_plot_b1 <- function(res, bs = 14) {
+  ggplot() + pcaw_zero_lines() + pcaw_county_layer(res) + pcaw_frame(res) + pcaw_axes(res) +
+    labs(title = "A biplot starts with the counties") +
+    pcaw_theme(bs)
+}
+
+pcaw_projection <- function(res, target) {
+  ta <- res$A[res$A$feature == target, ]
+  u  <- c(ta$x, ta$y) / ta$len
+  proj <- res$S$x * u[1] + res$S$y * u[2]
+  vals <- res$pct[[target]]
+  list(ta = ta, u = u, proj = proj, vals = vals,
+       rank = rank(-vals, ties.method = "min"))
+}
+
+pcaw_plot_b2 <- function(res, target, show_all = FALSE, bs = 14) {
+  S <- res$S; blim <- res$blim
+  pj <- pcaw_projection(res, target)
+  u <- pj$u; ta <- pj$ta
+  pick <- if (show_all) seq_len(nrow(S)) else c(which.max(pj$proj), which.min(pj$proj))
+  ends <- c(which.max(pj$proj), which.min(pj$proj))
+  Fp <- data.frame(x = S$x[pick], y = S$y[pick], lab = S$lab[pick],
+                   fx = pj$proj[pick] * u[1], fy = pj$proj[pick] * u[2])
+  caption_txt <- paste(sprintf("%s: %s (rank %d of %d)", S$lab[ends], pcaw_val(pj$vals[ends]),
+                               pj$rank[ends], nrow(S)), collapse = "      ")
+  axis_line <- data.frame(x = -2 * blim * u[1], y = -2 * blim * u[2],
+                          xend = 2 * blim * u[1], yend = 2 * blim * u[2])
+  
+  ggplot() + pcaw_zero_lines() +
+    geom_segment(data = axis_line, aes(x, y, xend = xend, yend = yend),
+                 colour = pcaw_cols[["orange"]], linetype = "dotted", linewidth = 0.8) +
+    geom_point(data = S, aes(x, y), colour = pcaw_cols[["blue"]], size = 3.5, alpha = 0.3) +
+    geom_segment(data = Fp, aes(x, y, xend = fx, yend = fy), linetype = "dashed", colour = "grey30") +
+    geom_point(data = Fp, aes(fx, fy), shape = 4, size = 3.5, stroke = 1.5) +
+    geom_point(data = Fp, aes(x, y), colour = pcaw_cols[["blue"]], size = 4.5) +
+    geom_text_repel(data = Fp, aes(x, y, label = lab), size = if (show_all) 3.4 else 4,
+                    colour = "grey20", seed = 3, box.padding = 0.5) +
+    geom_segment(data = ta, aes(x = 0, y = 0, xend = bx, yend = by),
+                 colour = pcaw_cols[["orange"]], linewidth = 1.6, arrow = pcaw_arrow()) +
+    geom_label(data = ta, aes(bx, by, label = lab), colour = pcaw_cols[["dark_orange"]],
+               fontface = "bold", size = 4.4, vjust = -0.5, label.size = 0, fill = "white") +
+    pcaw_frame(res) + pcaw_axes(res) +
+    labs(title = pcaw_wrap(sprintf("The %s arrow points toward higher values", ta$lab)),
+         caption = caption_txt) +
+    pcaw_theme(bs)
+}
+
+pcaw_plot_b3 <- function(res, circle = TRUE, highlight = "None", bs = 14) {
+  A <- res$A
+  A$hl <- if (highlight == "None") TRUE else A$feature == highlight
+  circ <- data.frame(t = seq(0, 2 * pi, length.out = 200))
+  circ$x <- res$mult * cos(circ$t); circ$y <- res$mult * sin(circ$t)
+  ggplot() + pcaw_zero_lines() +
+    (if (circle) geom_path(data = circ, aes(x, y), colour = "grey70", linetype = "dashed")) +
+    pcaw_county_layer(res) +
+    geom_segment(data = A, aes(x = 0, y = 0, xend = bx, yend = by, alpha = hl, linewidth = hl),
+                 colour = pcaw_cols[["orange"]], arrow = pcaw_arrow()) +
+    geom_label_repel(data = A, aes(bx, by, label = lab, alpha = hl), size = 3.6,
+                     colour = pcaw_cols[["dark_orange"]], fontface = "bold", seed = 1,
+                     fill = "white", label.size = 0, label.padding = 0.12,
+                     min.segment.length = 0.2, max.overlaps = Inf) +
+    scale_alpha_manual(values = c(`TRUE` = 1, `FALSE` = 0.2), guide = "none") +
+    scale_linewidth_manual(values = c(`TRUE` = if (highlight == "None") 1 else 1.8, `FALSE` = 0.8),
+                           guide = "none") +
+    pcaw_frame(res) + pcaw_axes(res) +
+    labs(title = sprintf("All %d measures at once", nrow(A)),
+         caption = if (circle) pcaw_wrap("Dashed circle = perfect fit. An arrow that reaches it is shown completely by this two-number map.", 68) else NULL) +
+    pcaw_theme(bs)
+}
+
+# Arrow-angle facts for the text on the last biplot step
+pcaw_angle_facts <- function(res) {
+  A <- res$A; R <- cor(res$pct)
+  pr <- t(combn(nrow(A), 2))
+  cosang <- (A$x[pr[, 1]] * A$x[pr[, 2]] + A$y[pr[, 1]] * A$y[pr[, 2]]) /
+    (A$len[pr[, 1]] * A$len[pr[, 2]])
+  # only pairs where both arrows are reasonably long (well shown on the map)
+  ok <- A$len[pr[, 1]] > 0.6 & A$len[pr[, 2]] > 0.6
+  if (sum(ok) < 3) ok <- rep(TRUE, nrow(pr))
+  idx <- which(ok)
+  f <- function(i) list(a = A$lab[pr[i, 1]], b = A$lab[pr[i, 2]],
+                        deg = acos(pmin(1, pmax(-1, cosang[i]))) * 180 / pi,
+                        r = R[A$feature[pr[i, 1]], A$feature[pr[i, 2]]])
+  list(same = f(idx[which.max(cosang[idx])]),
+       opp  = f(idx[which.min(cosang[idx])]),
+       right = f(idx[which.min(abs(cosang[idx]))]))
+}
+
+# ==============================================================================
+# UI
+# ==============================================================================
+pcaw_css <- "
+.pcaw h3 { margin-top: 4px; }
+.pcaw .pcaw-text { font-size: 15px; line-height: 1.55; }
+.pcaw .pcaw-text p { margin-bottom: 10px; }
+.pcaw .pcaw-box { border-left: 4px solid; border-radius: 4px; padding: 10px 14px; margin: 12px 0; }
+.pcaw .pcaw-key    { border-color: #257de0; background: #eef5fd; }
+.pcaw .pcaw-notice { border-color: #00a888; background: #eaf8f5; }
+.pcaw .pcaw-try    { border-color: #f47230; background: #fef3ec; }
+.pcaw .pcaw-box-title { font-weight: 700; font-size: 15px; color: #1f2a2e; margin-bottom: 4px; }
+.pcaw .pcaw-nav { margin-top: 18px; padding-top: 12px; border-top: 1px solid #ddd; }
+.pcaw .pcaw-progress { color: #666; padding-top: 7px; }
+.pcaw .nav-stacked > li.navbar-brand, .pcaw .nav-pills .navbar-brand { font-size: 13px;
+       font-weight: 700; color: #555; padding: 12px 10px 4px; float: none; height: auto; }
+.pcaw table { font-size: 13px; }
+"
+
+# One step = plot on the left, explanation on the right
+pcaw_step <- function(ns, id, title, plot_height = "480px", controls = NULL, below = NULL,
+                      plot = TRUE) {
+  text <- div(class = "pcaw-text", uiOutput(ns(paste0("txt_", id))))
+  # A step with no chart, controls or table (the cheat sheet) gets one full-width
+  # column, so there is no empty space where a chart would go
+  if (!plot && is.null(controls) && is.null(below)) {
+    return(tabPanel(title, value = id, h3(title),
+                    fluidRow(column(12, div(style = "max-width:860px;", text)))))
+  }
+  tabPanel(
+    title, value = id,
+    h3(title),
+    fluidRow(
+      column(7,
+             controls,
+             if (plot) plotOutput(ns(paste0("plot_", id)), height = plot_height),
+             below),
+      column(5, text)
+    )
+  )
+}
+
+pcaw_steps <- c("intro", "std", "s1", "s2", "s3", "s4", "scree", "load", "heat",
+                "score", "map", "b1", "b2", "b3", "recap")
+
+pcaWalkthroughUI <- function(id) {
+  ns <- NS(id)
+  div(class = "pcaw",
+      tags$style(HTML(pcaw_css)),
+      navlistPanel(
+        id = ns("steps"), widths = c(3, 9), well = FALSE,
+        "Part 1: Why PCA?",
+        pcaw_step(ns, "intro", "1. Too many numbers at once", plot = FALSE,
+                  below = div(style = "overflow-x:auto;", tableOutput(ns("tbl_intro")))),
+        pcaw_step(ns, "std", "2. Put every measure on the same scale", plot_height = "360px"),
+        "Part 2: The idea, with two measures",
+        pcaw_step(ns, "s1", "3. Two measures that rise together"),
+        pcaw_step(ns, "s2", "4. Find the direction of most spread"),
+        pcaw_step(ns, "s3", "5. Turn the picture"),
+        pcaw_step(ns, "s4", "6. Keep one number per county"),
+        "Part 3: All nine measures",
+        pcaw_step(ns, "scree", "7. How many components to keep?", plot_height = "420px"),
+        pcaw_step(ns, "load", "8. Loadings: what is PC1 made of?", plot_height = "460px"),
+        pcaw_step(ns, "heat", "9. Loadings for PC1 to PC4", plot_height = "460px",
+                  below = downloadLink(ns("dl_loadings"), "Download all loadings (CSV)")),
+        pcaw_step(ns, "score", "10. How a county's score is built", plot_height = "440px",
+                  controls = fluidRow(
+                    column(6, selectInput(ns("score_county"), "County", choices = NULL)),
+                    column(6, radioButtons(ns("score_pc"), "Component",
+                                           choices = c("PC1" = 1, "PC2" = 2, "PC3" = 3),
+                                           inline = TRUE))),
+                  below = div(style = "overflow-x:auto;", tableOutput(ns("tbl_score")))),
+        pcaw_step(ns, "map", "11. Every county on one map", plot_height = "480px"),
+        "Part 4: Reading a biplot",
+        pcaw_step(ns, "b1", "12. Start with the counties", plot_height = "540px"),
+        pcaw_step(ns, "b2", "13. Add one arrow", plot_height = "560px",
+                  controls = fluidRow(
+                    column(7, selectInput(ns("b2_var"), "Measure", choices = NULL)),
+                    column(5, br(), checkboxInput(ns("b2_all"), "Show every county's position", FALSE))),
+                  below = div(style = "overflow-x:auto;", tableOutput(ns("tbl_b2")))),
+        pcaw_step(ns, "b3", "14. All the arrows at once", plot_height = "560px",
+                  controls = fluidRow(
+                    column(7, selectInput(ns("b3_hl"), "Highlight one measure", choices = NULL)),
+                    column(5, br(), checkboxInput(ns("b3_circle"), "Show the 'perfect fit' circle", TRUE)))),
+        "Wrap-up",
+        pcaw_step(ns, "recap", "15. Cheat sheet and cautions", plot = FALSE)
+      ),
+      fluidRow(column(9, offset = 3,
+                      div(class = "pcaw-nav",
+                          fluidRow(
+                            column(4, actionButton(ns("prev"), "← Back", class = "btn-default")),
+                            column(4, div(class = "pcaw-progress text-center", textOutput(ns("progress"), inline = TRUE))),
+                            column(4, div(class = "text-right", actionButton(ns("nxt"), "Next →", class = "btn-primary")))
+                          ))
+      ))
+  )
+}
+
+# ==============================================================================
+# Text for each step
+# ==============================================================================
+pcaw_box <- function(type, title, ...) {
+  div(class = paste("pcaw-box", paste0("pcaw-", type)),
+      div(class = "pcaw-box-title", title), ...)
+}
+pcaw_P <- function(...) p(HTML(paste0(...)))
+
+pcaw_text <- function(step, res, input, pc_names) {
+  S <- res$S; nice <- res$nice; ve <- res$ve; n <- nrow(S); k <- length(res$vars)
+  tv <- res$two_vars; v1 <- nice[[tv[1]]]; v2 <- nice[[tv[2]]]
+  st <- res$state
+  
+  switch(step,
+         
+         intro = tagList(
+           pcaw_P("We describe each ", st, " county's <b>human capital</b>, meaning the skills, health ",
+                  "and work attachment of its people, with ", k, " measures: ",
+                  pcaw_list(unname(nice)), ". For ", n, " counties that is a table of ",
+                  n * k, " numbers (left)."),
+           pcaw_P("Now try to answer a simple question from that table: <i>which counties are most alike?</i> ",
+                  "You would have to compare every pair of counties on all ", k, " measures and hold all of ",
+                  "those comparisons in your head. Nobody can do that well."),
+           pcaw_P("The good news is that many of these measures move together. Counties with more college ",
+                  "graduates also tend to have more high-school graduates and more people working. So the ",
+                  k, " columns are not ", k, " separate stories. They repeat a smaller number of underlying ",
+                  "stories."),
+           pcaw_P("<b>Principal component analysis (PCA)</b> finds those underlying stories and ranks them by how ",
+                  "much of the difference between counties each one explains. Then we can describe each county ",
+                  "with two or three numbers instead of ", k, ", while losing as little information as possible."),
+           pcaw_box("key", "An everyday comparison",
+                    pcaw_P("Think about describing people's body size. Height, weight, shoe size and arm span all ",
+                           "differ from person to person, but they mostly rise and fall together. One number for ",
+                           "\"overall size\" captures most of it. A second number for \"slim versus stocky\" captures most ",
+                           "of what is left. PCA does the same thing for counties.")),
+           pcaw_box("notice", "What's coming",
+                    pcaw_P("<b>Part 2</b> shows the idea with just two measures, where you can see every step. ",
+                           "<b>Part 3</b> runs it on all ", k, " measures and shows what each new summary number is made of. ",
+                           "<b>Part 4</b> shows how to read a <b>biplot</b>, the chart that puts counties and measures ",
+                           "on one map. Use the <b>Next</b> button or the list on the left."))
+         ),
+         
+         std = {
+           i <- which.min(res$pct[[tv[2]]]); x <- res$pct[[tv[2]]]
+           z <- (x[i] - mean(x)) / sd(x)
+           r1 <- range(res$pct[[tv[1]]]); r2 <- range(x)
+           tagList(
+             pcaw_P("Before PCA can compare measures, they need a common ruler. In ", st, ", ",
+                    "<b>", v1, "</b> ranges from ", pcaw_val(r1[1]), " to ", pcaw_val(r1[2]), " across counties, ",
+                    "while <b>", v2, "</b> only ranges from ", pcaw_val(r2[1]), " to ", pcaw_val(r2[2]), ". ",
+                    "If we used the raw numbers, ", v1, " would dominate simply because its numbers swing more."),
+             pcaw_P("So we <b>standardize</b> every measure. For each county we ask: <i>how far is it from the ",
+                    "average county, counted in typical gaps?</i> The typical gap (statisticians call it the ",
+                    "<i>standard deviation</i>) is roughly how far a county usually sits from the average."),
+             pcaw_P("Example: ", S$lab[i], "'s ", v2, " rate is ", pcaw_val(x[i]), ". The county average is ",
+                    pcaw_val(mean(x)), " and the typical gap is ", pcaw_num(sd(x), 1), " points. So ",
+                    S$lab[i], " sits ", pcaw_num(abs(z), 1), " typical gaps ", ifelse(z < 0, "below", "above"),
+                    " average, and its standardized score is <b>", pcaw_snum(z, 1), "</b>."),
+             pcaw_box("notice", "What to notice",
+                      pcaw_P("In each row the dots keep the same order and the same relative spacing. Only the ruler ",
+                             "changes. After standardizing, 0 means \"average\", +1 means one typical gap above, and ",
+                             "&minus;2 means two typical gaps below, for every measure.")),
+             pcaw_box("key", "Key idea",
+                      pcaw_P("Standardizing gives every measure an equal vote. Without it, PCA would mostly follow ",
+                             "whichever measure happens to have the biggest numbers."),
+                      pcaw_P("It also means \"high\" and \"low\" are relative to ", st, " counties, not the nation."))
+           )
+         },
+         
+         s1 = {
+           r <- cor(res$pct[[tv[1]]], res$pct[[tv[2]]])
+           tagList(
+             pcaw_P("Let's start with just two measures so we can see everything. Each dot is a county. ",
+                    "It sits left-to-right by its standardized <b>", v1, "</b> and bottom-to-top by its ",
+                    "standardized <b>", v2, "</b>. The grey cross marks the average county (0, 0)."),
+             pcaw_P("The dots form a tilted cloud running from lower-left to upper-right. Counties with more ",
+                    "college graduates tend to have more high-school graduates too. (The correlation is ",
+                    pcaw_num(r), " on a scale where 1 is a perfect match and 0 means no relationship.)"),
+             pcaw_P("Because the two measures move together, knowing one tells you a lot about the other. ",
+                    "They partly <b>repeat the same information</b>. That repetition is exactly what PCA uses."),
+             pcaw_box("notice", "What to notice",
+                      pcaw_P("The cloud is long in one direction and thin in the other. If the dots made a round ",
+                             "blob, there would be no shared direction to summarize and PCA would not help much.")),
+             pcaw_box("try", "Ask yourself",
+                      pcaw_P("If you could describe each county with only <i>one</i> number instead of two, which ",
+                             "direction across this picture would you measure along?"))
+           )
+         },
+         
+         s2 = tagList(
+           pcaw_P("Imagine pushing a long stick through the middle of the cloud and spinning it. At each angle, ",
+                  "shine a light so that every county casts a shadow onto the stick. At some angles the shadows ",
+                  "bunch together. At one angle they spread out the most. That direction is ",
+                  "<b style='color:#c2521b'>PC1</b>, the <b>first principal component</b>."),
+           pcaw_P("<b style='color:#00806a'>PC2</b> is drawn at a right angle to PC1. With only two measures there ",
+                  "is nowhere else for it to go, so it picks up whatever PC1 missed."),
+           pcaw_P("The arrow lengths show how much spread lies in each direction. PC1 covers <b>",
+                  pcaw_pct(res$ve2[1]), "</b> of the differences between counties and PC2 covers the remaining <b>",
+                  pcaw_pct(res$ve2[2]), "</b>."),
+           pcaw_P("PC1 points up and to the right, so moving along it means <i>both</i> ", v1, " and ", v2,
+                  " go up. You could call it \"overall education.\" PC2 points up and to the left: it contrasts the two, ",
+                  "so counties high on PC2 have more high-school completion than their ", v1, " rate would suggest."),
+           pcaw_box("key", "Key idea",
+                    pcaw_P("A principal component is just a new direction through the data, a new axis, chosen so ",
+                           "that it lines up with the biggest differences between counties."))
+         ),
+         
+         s3 = {
+           tagList(
+             pcaw_P("Now turn the whole picture so that PC1 runs left-to-right and PC2 runs up-and-down, ",
+                    "like turning a map so the road you care about runs across the page."),
+             pcaw_P("Nothing about the counties has changed. Every county is the same distance from every ",
+                    "other county as before. We have only changed our point of view."),
+             pcaw_P("Each county's new position is its pair of <b>scores</b>: its <b>PC1 score</b> says how far ",
+                    "along the main direction it sits, and its <b>PC2 score</b> says how far off that line it sits."),
+             pcaw_box("notice", "What to notice",
+                      pcaw_P("The cloud is now wide and flat. Most of the spread is left-to-right (PC1). The up-and-down ",
+                             "spread (PC2) is small: ", pcaw_pct(res$ve2[2]), " of the total.")),
+             pcaw_box("key", "Key idea",
+                      pcaw_P("PCA is a rotation. It does not invent or remove anything. It lines the axes up with the ",
+                             "data so that the first axis carries the most information."))
+           )
+         },
+         
+         s4 = {
+           rot <- res$p2$x
+           hi <- S$lab[which.max(rot[, 1])]; lo <- S$lab[which.min(rot[, 1])]
+           off <- S$lab[which.max(abs(rot[, 2]))]
+           tagList(
+             pcaw_P("Since PC2 holds only ", pcaw_pct(res$ve2[2]), " of the differences, we can drop it. Each county ",
+                    "slides straight down (or up) onto the PC1 line. The short orange lines show how far each one moves."),
+             pcaw_P("Now each county is described by <b>one number instead of two</b>, and we have kept <b>",
+                    pcaw_pct(res$ve2[1]), "</b> of the information. Reading left to right gives a single education ",
+                    "ranking that blends both measures: <b>", hi, "</b> is highest and <b>", lo, "</b> is lowest."),
+             pcaw_P("What did we give up? The up-and-down distances. The county that moved furthest was <b>", off,
+                    "</b>, so it is the county this one-number summary describes least well."),
+             pcaw_box("key", "Key idea",
+                      pcaw_P("This is called <b>dimension reduction</b>: fewer numbers, most of the information. ",
+                             "With ", k, " measures the idea is exactly the same, except we can't draw ", k,
+                             " dimensions, so the math finds the directions for us. That's Part 3."))
+           )
+         },
+         
+         scree = {
+           tagList(
+             pcaw_P("Now we run the same procedure on all ", k, " measures. PCA finds PC1 (the direction of most ",
+                    "spread), then PC2 (the most spread in what's left, at a right angle to PC1), then PC3, and so on, ",
+                    "up to PC", k, ". All ", k, " components together hold 100% of the differences between counties, ",
+                    "so nothing is lost until we decide to drop some."),
+             pcaw_P("Each blue bar shows what one component adds. The orange line is the running total. ",
+                    "Here PC1 explains <b>", pcaw_pct(ve[1]), "</b> and PC2 another <b>", pcaw_pct(ve[2]),
+                    "</b>, so the first two together cover <b>", pcaw_pct(sum(ve[1:2])), "</b>. It takes <b>",
+                    res$n_keep, "</b> components to pass the ", pcaw_pct(res$threshold), " line."),
+             pcaw_P("This is called a <b>scree plot</b>. Scree is the loose rubble at the bottom of a cliff: ",
+                    "the first few bars are the cliff, and the small flat bars at the end are rubble that mostly ",
+                    "reflects noise."),
+             pcaw_box("key", "How many to keep?",
+                      pcaw_P("There is no single right answer. Common rules of thumb:"),
+                      tags$ul(tags$li("keep enough to reach roughly 80% of the variation;"),
+                              tags$li("stop where the bars flatten out (the \"elbow\");"),
+                              tags$li("only keep components you can explain in plain words."))),
+             pcaw_box("notice", "A caution",
+                      pcaw_P("We have only ", n, " counties and ", k, " measures. With so few counties the later ",
+                             "components are unstable, so we focus on the first two or three."))
+           )
+         },
+         
+         load = {
+           t1 <- pcaw_top(res, 1); t2 <- pcaw_top(res, 2)
+           side <- function(t, up, down) paste0(
+             if (length(t$pos)) paste0("Counties with high ", pcaw_list(t$pos), " are pushed ", up, ". ") else "",
+             if (length(t$neg)) paste0("Counties with high ", pcaw_list(t$neg), " are pulled ", down, ".") else "")
+           tagList(
+             pcaw_P("Each component is a <b>recipe</b>: a weighted mix of the ", k, " standardized measures. ",
+                    "The weights are called <b>loadings</b>. The bars show the loadings for PC1 (blue) and PC2 (orange)."),
+             pcaw_P("<b>How to read a bar.</b> A long bar means the measure is a major ingredient in that component. ",
+                    "A short bar means it barely matters. A bar to the right means higher values of that measure push ",
+                    "a county toward the positive side of the component. A bar to the left means they pull it toward ",
+                    "the negative side."),
+             pcaw_P("<b>PC1</b> (", pcaw_pct(ve[1]), " of the variation): ", side(t1, "to the right", "to the left"),
+                    " That is why we describe PC1 as <b>", pc_names[1], "</b>."),
+             pcaw_P("<b>PC2</b> (", pcaw_pct(ve[2]), "): ", side(t2, "up", "down"),
+                    " That is why we describe PC2 as <b>", pc_names[2], "</b>."),
+             pcaw_box("notice", "The sign is arbitrary",
+                      pcaw_P("PCA could just as well have flipped every sign in a component; the story would be the ",
+                             "same with left and right swapped. What matters is which measures sit on the same side and ",
+                             "which sit on opposite sides. We flip each component so its biggest loading is positive.")),
+             pcaw_box("key", "Key idea",
+                      pcaw_P("Loadings answer the question <i>\"what does this component measure?\"</i> The name we give ",
+                             "a component is our shorthand for its biggest loadings. PCA itself doesn't name anything."))
+           )
+         },
+         
+         heat = {
+           np <- min(4, k)
+           descr <- lapply(seq_len(np), function(j) {
+             t <- pcaw_top(res, j)
+             tags$li(HTML(paste0("<b>PC", j, "</b> (", pcaw_pct(ve[j]), "): ",
+                                 if (length(t$pos)) paste0("higher with ", pcaw_list(t$pos)) else "",
+                                 if (length(t$pos) && length(t$neg)) "; " else "",
+                                 if (length(t$neg)) paste0("lower with ", pcaw_list(t$neg)) else "")))
+           })
+           tagList(
+             pcaw_P("This grid shows the same loadings for the first ", np, " components at once. Rows are measures ",
+                    "and columns are components. <b style='color:#1d63b3'>Blue</b> cells mean higher values push the ",
+                    "score up. <b style='color:#c2521b'>Orange</b> cells mean they push it down. The stronger the ",
+                    "colour, the bigger the weight."),
+             pcaw_P("<b>Read down a column</b> to see what a component is made of. Look for the darkest cells:"),
+             tags$ul(descr),
+             pcaw_P("<b>Read across a row</b> to see where a measure \"lives\". A measure with one dark cell ",
+                    "belongs mostly to that component. A measure spread across several columns is split between stories."),
+             pcaw_box("notice", "What to notice",
+                      pcaw_P("Each column's loadings, squared, add up to 1. So a component can't make everything ",
+                             "important: if a few cells are dark, the rest must be pale. A column with just a few dark ",
+                             "cells is a focused, easy-to-name component.")),
+             pcaw_box("key", "Why later components are harder to name",
+                      pcaw_P("PC3 and PC4 explain much less (", pcaw_pct(ve[3]), " and ", pcaw_pct(ve[min(4, k)]),
+                             ") and often mix measures in ways that don't make a clean story. Treat their names as tentative."))
+           )
+         },
+         
+         score = {
+           cty <- input$score_county; kk <- as.integer(input$score_pc)
+           if (is.null(cty) || !cty %in% res$lab) cty <- S$lab[which.max(S$x)]
+           if (is.null(kk) || is.na(kk)) kk <- 1
+           cd <- pcaw_contrib(res, cty, kk)
+           cd <- cd[order(abs(cd$contrib), decreasing = TRUE), ]
+           tot <- sum(cd$contrib); a <- cd[1, ]
+           small_w <- cd[which.max(abs(cd$z) * (abs(cd$w) < 0.2)), ]
+           tagList(
+             pcaw_P("Loadings become concrete when you watch one county's score being built. For each measure we ",
+                    "multiply two things:"),
+             tags$ol(tags$li(HTML("<b>how unusual the county is</b> on that measure (its standardized value), and")),
+                     tags$li(HTML("<b>the measure's weight</b> in the component (its loading)."))),
+             pcaw_P("Then we add up the results. The bars on the left do this one measure at a time, starting ",
+                    "with the biggest push. The grey bar at the bottom is the total: the county's score."),
+             pcaw_P("<b>", cty, "</b> has a PC", kk, " score of <b>", pcaw_snum(tot), "</b>. The biggest push comes ",
+                    "from <b>", a$feature, "</b>: ", cty, " is at ", pcaw_val(a$value), " versus a ", st, " county ",
+                    "average of ", pcaw_val(a$avg), ", which is ", pcaw_snum(a$z, 1), " typical gaps. ",
+                    "Multiplied by its weight of ", pcaw_snum(a$w), ", that contributes <b>", pcaw_snum(a$contrib), "</b>."),
+             pcaw_box("notice", "What to notice",
+                      pcaw_P("A big push needs both: a county that is unusual on the measure <i>and</i> a measure with a ",
+                             "big weight. ",
+                             if (abs(small_w$z) > 1) paste0(cty, " is quite unusual on ", small_w$feature, " (",
+                                                            pcaw_snum(small_w$z, 1), " typical gaps), but that measure's weight is only ",
+                                                            pcaw_snum(small_w$w), ", so it barely moves the score.")
+                             else "Being unusual on a low-weight measure barely moves the score.")),
+             pcaw_box("try", "Try this",
+                      pcaw_P("Switch to the county at the other end of PC1 (", S$lab[which.min(S$x)], ") and watch most bars flip direction. ",
+                             "Then switch to PC2 and see how a different recipe ranks the same county differently."))
+           )
+         },
+         
+         map = {
+           t1 <- pcaw_top(res, 1); t2 <- pcaw_top(res, 2)
+           tagList(
+             pcaw_P("Keep the first two components and every county becomes a point on a map. These two numbers ",
+                    "hold <b>", pcaw_pct(sum(ve[1:2])), "</b> of the differences in all ", k, " measures."),
+             pcaw_P("<b>Left to right (PC1, ", pc_names[1], ").</b> Counties further right tend to have higher ",
+                    pcaw_list(t1$pos), if (length(t1$neg)) paste0(" and lower ", pcaw_list(t1$neg)) else "", ". ",
+                    "<b>", S$lab[which.max(S$x)], "</b> is furthest right and <b>", S$lab[which.min(S$x)], "</b> furthest left."),
+             pcaw_P("<b>Bottom to top (PC2, ", pc_names[2], ").</b> Counties higher up tend to have higher ",
+                    pcaw_list(t2$pos), if (length(t2$neg)) paste0(" and lower ", pcaw_list(t2$neg)) else "", ". ",
+                    "<b>", S$lab[which.max(S$y)], "</b> is at the top and <b>", S$lab[which.min(S$y)], "</b> at the bottom."),
+             pcaw_P("Counties close together have similar profiles across all ", k, " measures. Counties far apart ",
+                    "differ."),
+             pcaw_box("notice", "Reading distances fairly",
+                      pcaw_P("Both axes use the same scale, so distances are honest. The map is wider than it is tall ",
+                             "because PC1 carries more of the differences than PC2.")),
+             pcaw_box("key", "What the map leaves out",
+                      pcaw_P("The other ", pcaw_pct(1 - sum(ve[1:2])), " of the variation lives in PC3 and beyond. Two ",
+                             "counties can look close here and still differ on something those later components capture."))
+           )
+         },
+         
+         b1 = tagList(
+           pcaw_P("A <b>biplot</b> lays two things on the same map: the <b>counties</b> (dots) and the ",
+                  "<b>measures</b> (arrows). \"Bi\" means two."),
+           pcaw_P("We start with the same county map as the last step: PC1 across, PC2 up. ",
+                  "On its own, this map tells you <i>which</i> counties are similar. It doesn't tell you ",
+                  "<i>why</i>. You'd have to remember what PC1 and PC2 mean."),
+           pcaw_P("The arrows we add next answer the \"why\" directly on the picture, so you can read off what makes ",
+                  "a county sit where it does without looking at the loadings chart."),
+           pcaw_box("notice", "What to notice",
+                    pcaw_P("The axes are fixed for the next three steps, so the counties stay put while we add layers."))
+         ),
+         
+         b2 = {
+           tg <- input$b2_var; if (is.null(tg) || !tg %in% res$vars) tg <- res$vars[1]
+           pj <- pcaw_projection(res, tg)
+           rho <- suppressWarnings(cor(pj$proj, pj$vals, method = "spearman"))
+           hi <- which.max(pj$proj); lo <- which.min(pj$proj)
+           q <- pj$ta$len^2
+           tagList(
+             pcaw_P("Here is one measure: <b>", nice[[tg]], "</b>. Its arrow points in the direction on the map ",
+                    "where that measure <b>increases</b>. The dotted line extends it in both directions."),
+             pcaw_P("<b>How to read it.</b> From a county, drop a straight line onto the dotted line so it meets ",
+                    "at a right angle (dashed line, landing at the &times;). The further the &times; lands in the ",
+                    "arrow's direction, the higher that county's value. The further it lands behind the start of ",
+                    "the arrow, the lower."),
+             pcaw_P("The two extremes check out: <b>", S$lab[hi], "</b> lands furthest along the arrow and has ",
+                    pcaw_val(pj$vals[hi]), " (rank ", pj$rank[hi], " of ", n, "). <b>", S$lab[lo], "</b> lands ",
+                    "furthest back and has ", pcaw_val(pj$vals[lo]), " (rank ", pj$rank[lo], " of ", n, ")."),
+             pcaw_P("The table compares every county's position along the arrow with its real value. The ",
+                    "ordering matches the real ranking with a correlation of <b>", pcaw_num(rho), "</b> ",
+                    "(1 would be a perfect match)."),
+             pcaw_box("notice", "How far to trust it",
+                      pcaw_P("The map holds only ", pcaw_pct(sum(ve[1:2])), " of the variation. This map shows about <b>",
+                             pcaw_pct(min(q, 1)), "</b> of ", nice[[tg]], "'s variation, and the arrow's length reflects that. ",
+                             "Longer arrows give more reliable readings.")),
+             pcaw_box("try", "Try this",
+                      pcaw_P("Pick a measure with a short arrow and see how much worse the ordering gets. Tick ",
+                             "<i>Show every county's position</i> to see all the drop-lines at once."))
+           )
+         },
+         
+         b3 = {
+           af <- pcaw_angle_facts(res)
+           A <- res$A; q <- A$len^2
+           best <- which.max(q); worst <- which.min(q)
+           tagList(
+             pcaw_P("Now all ", k, " arrows are on the map. Each one reads exactly like the single arrow in the ",
+                    "last step, and together they show how the measures relate to each other."),
+             pcaw_P("<b>Direction</b>: where on the map that measure is high. <b>Length</b>: how well the map shows ",
+                    "that measure. The dashed circle marks a perfect fit. <b>", A$lab[best], "</b> comes closest (",
+                    pcaw_pct(q[best]), " of its variation shown). <b>", A$lab[worst], "</b> has the shortest arrow (",
+                    pcaw_pct(q[worst]), "), so treat readings for it with care."),
+             pcaw_P("<b>Angles between arrows</b> show how measures move together:"),
+             tags$ul(
+               tags$li(HTML(paste0("<b>Small angle</b>: they rise together. ", af$same$a, " and ", af$same$b,
+                                   " are only about ", max(1, round(af$same$deg)), "&deg; apart; their actual correlation across counties is ",
+                                   pcaw_num(af$same$r), "."))),
+               tags$li(HTML(paste0("<b>Opposite directions</b>: when one is high the other tends to be low. ",
+                                   af$opp$a, " and ", af$opp$b, " are ", round(af$opp$deg),
+                                   "&deg; apart; correlation ", pcaw_num(af$opp$r), "."))),
+               tags$li(HTML(paste0("<b>Right angle</b>: little relationship. ", af$right$a, " and ", af$right$b,
+                                   " are ", round(af$right$deg), "&deg; apart; correlation ", pcaw_num(af$right$r), ".")))),
+             pcaw_box("key", "Putting it together",
+                      pcaw_P("Groups of arrows pointing the same way are the underlying \"stories\" from the loadings step. ",
+                             "A county that sits far out in the direction of a group is high on those measures. A county ",
+                             "near the centre is close to average on most of them.")),
+             pcaw_box("try", "Try this",
+                      pcaw_P("Use <i>Highlight one measure</i> to pick out an arrow, then find the counties that sit ",
+                             "furthest along it. Check them against step 13."))
+           )
+         },
+         
+         recap = {
+           tagList(
+             h4("Cheat sheet"),
+             tags$ul(
+               tags$li(HTML("<b>Standardize</b>: put each measure on the same ruler (typical gaps from the average county) so each gets an equal vote.")),
+               tags$li(HTML("<b>Principal component</b>: a new direction through the data, chosen to line up with the biggest differences between counties. Each one is at a right angle to the ones before it.")),
+               tags$li(HTML("<b>Share of variation</b>: how much of the differences between counties a component captures. The scree plot shows these.")),
+               tags$li(HTML("<b>Loading</b>: a measure's weight in a component's recipe. Big = important ingredient. The sign says which way it pushes.")),
+               tags$li(HTML("<b>Score</b>: a county's position on a component. It is the sum of (how unusual the county is on each measure) &times; (that measure's loading).")),
+               tags$li(HTML("<b>Biplot</b>: counties as dots, measures as arrows. Arrows point toward higher values. Small angles mean measures move together. Longer arrows are shown more faithfully."))
+             ),
+             h4("Cautions"),
+             tags$ul(
+               tags$li(HTML("<b>PCA describes, it doesn't explain.</b> It shows which measures move together, not why, and not what causes what.")),
+               tags$li(HTML("<b>Signs are arbitrary.</b> A component could be flipped without changing its meaning; only which measures share a side matters.")),
+               tags$li(HTML(paste0("<b>The two-number map is a summary.</b> It holds ", pcaw_pct(sum(ve[1:2])),
+                                   " of the variation here; the rest is in later components."))),
+               tags$li(HTML("<b>The result depends on which measures go in.</b> Measures that overlap (such as two uninsured rates, or the three education measures) add extra weight to their shared story.")),
+               tags$li(HTML(paste0("<b>Everything is relative to ", st, ".</b> \"High\" means high among ", st,
+                                   " counties, not nationally."))),
+               tags$li(HTML(paste0("<b>Small numbers.</b> With ", n, " counties, treat the patterns as suggestive and check that they hold in other years or states.")))
+             ),
+             pcaw_box("notice", "How this connects to the Human capital score",
+                      pcaw_P("The Human capital score in this app is the PC1 score from this kind of analysis, rescaled ",
+                             "to run from 0 to 100 within each state. One difference: before scoring, the app flips the dropout ",
+                             "and both uninsured rates (multiplies them by &minus;1), so that a higher score always means more ",
+                             "capital. That reverses those arrows but doesn't change the overall pattern. The ",
+                             "<b>Capital Deep Dive</b> tab shows the same kind of biplot for every capital and every state.")),
+             pcaw_box("key", "In one sentence",
+                      pcaw_P("PCA turns many related measures into a few summary scores, ordered from most to least ",
+                             "informative, so that counties can be compared and mapped on what matters most."))
+           )
+         },
+         
+         NULL)
+}
+
+# ==============================================================================
+# Server
+# ==============================================================================
+pcaWalkthroughServer <- function(id, data, state = "Vermont",
+                                 vars = pcaw_default_vars,
+                                 var_labels = pcaw_default_labels,
+                                 two_vars = c("bach_plus", "hs_or_higher"),
+                                 target = "bach_plus",
+                                 threshold = 0.80,
+                                 pc_names = c("education and work", "health insurance")) {
+  moduleServer(id, function(input, output, session) {
+    get_data <- if (is.reactive(data)) data else function() data
+    
+    res <- reactive({
+      pcaw_compute(get_data(), state = state, vars = vars, var_labels = var_labels,
+                   two_vars = two_vars, threshold = threshold)
+    })
+    
+    # Fill in the selectors once the data is ready
+    observeEvent(res(), {
+      r <- res()
+      updateSelectInput(session, "score_county", choices = sort(r$lab),
+                        selected = r$S$lab[which.max(r$S$x)])
+      ch <- setNames(r$vars, r$nice)
+      updateSelectInput(session, "b2_var", choices = ch,
+                        selected = if (target %in% r$vars) target else r$vars[1])
+      updateSelectInput(session, "b3_hl", choices = c("None" = "None", ch), selected = "None")
+      np <- min(3, length(r$vars))
+      updateRadioButtons(session, "score_pc", choices = setNames(seq_len(np), paste0("PC", seq_len(np))),
+                         selected = 1, inline = TRUE)
+    })
+    
+    # ---- Plots ----
+    output$plot_std   <- renderPlot(pcaw_plot_standardize(res()), res = 96)
+    output$plot_s1    <- renderPlot(pcaw_plot_s1(res()), res = 96)
+    output$plot_s2    <- renderPlot(pcaw_plot_s2(res()), res = 96)
+    output$plot_s3    <- renderPlot(pcaw_plot_s3(res()), res = 96)
+    output$plot_s4    <- renderPlot(pcaw_plot_s4(res()), res = 96)
+    output$plot_scree <- renderPlot(pcaw_plot_scree(res()), res = 96)
+    output$plot_load  <- renderPlot(pcaw_plot_loadings(res(), pc_names), res = 96)
+    output$plot_heat  <- renderPlot(pcaw_plot_heatmap(res()), res = 96)
+    output$plot_score <- renderPlot({
+      req(input$score_county, input$score_pc)
+      pcaw_plot_score(res(), input$score_county, as.integer(input$score_pc))
+    }, res = 96)
+    output$plot_map   <- renderPlot(pcaw_plot_map(res()), res = 96)
+    output$plot_b1    <- renderPlot(pcaw_plot_b1(res()), res = 96)
+    output$plot_b2    <- renderPlot({
+      req(input$b2_var)
+      pcaw_plot_b2(res(), input$b2_var, isTRUE(input$b2_all))
+    }, res = 96)
+    output$plot_b3    <- renderPlot({
+      pcaw_plot_b3(res(), isTRUE(input$b3_circle), if (is.null(input$b3_hl)) "None" else input$b3_hl)
+    }, res = 96)
+    
+    # ---- Text ----
+    lapply(pcaw_steps, function(s) {
+      output[[paste0("txt_", s)]] <- renderUI(pcaw_text(s, res(), input, pc_names))
+    })
+    
+    # ---- Tables ----
+    output$tbl_intro <- renderTable({
+      r <- res()
+      tb <- data.frame(County = r$lab, lapply(r$pct, function(v) sprintf("%.1f", v)),
+                       check.names = FALSE)
+      names(tb)[-1] <- r$nice
+      tb[order(tb$County), ]
+    }, striped = TRUE, spacing = "s", align = "l")
+    
+    output$tbl_score <- renderTable({
+      req(input$score_county, input$score_pc)
+      r <- res()
+      cd <- pcaw_contrib(r, input$score_county, as.integer(input$score_pc))
+      cd <- cd[order(abs(cd$contrib), decreasing = TRUE), ]
+      data.frame(Measure = cd$feature,
+                 County = pcaw_val(cd$value),
+                 `County average` = pcaw_val(cd$avg),
+                 `How unusual (typical gaps)` = pcaw_snum(cd$z, 1),
+                 `Weight (loading)` = pcaw_snum(cd$w),
+                 `Contribution` = pcaw_snum(cd$contrib),
+                 check.names = FALSE)
+    }, striped = TRUE, spacing = "s")
+    
+    output$tbl_b2 <- renderTable({
+      req(input$b2_var)
+      r <- res(); pj <- pcaw_projection(r, input$b2_var)
+      o <- order(pj$proj, decreasing = TRUE)
+      data.frame(`Order along arrow` = seq_along(o), County = r$lab[o],
+                 `Actual value` = pcaw_val(pj$vals[o]), `Actual rank` = pj$rank[o],
+                 check.names = FALSE)
+    }, striped = TRUE, spacing = "xs")
+    
+    output$dl_loadings <- downloadHandler(
+      filename = function() paste0("pca_loadings_", gsub(" ", "_", state), ".csv"),
+      content = function(file) {
+        r <- res()
+        out <- data.frame(variable = r$nice[rownames(r$pca$rotation)],
+                          round(r$pca$rotation, 3), check.names = FALSE)
+        write.csv(out, file, row.names = FALSE)
+      }
+    )
+    
+    # ---- Back / Next ----
+    cur <- reactive({ s <- input$steps; if (is.null(s)) pcaw_steps[1] else s })
+    output$progress <- renderText(sprintf("Step %d of %d", match(cur(), pcaw_steps), length(pcaw_steps)))
+    go <- function(delta) {
+      i <- match(cur(), pcaw_steps) + delta
+      i <- max(1, min(length(pcaw_steps), i))
+      updateNavlistPanel(session, "steps", selected = pcaw_steps[i])
+    }
+    observeEvent(input$prev, go(-1))
+    observeEvent(input$nxt,  go(1))
+  })
+}
+
+# ======================== end of PCA walkthrough ==============================
+
 # Setup: capitals, variables (the same for every state)
 
 capital_info <- data.frame(
@@ -634,7 +1708,7 @@ app_cite     <- "Chiappetta, K., & Wong, S."   # authors as they appear in the c
 app_year     <- "2026"
 app_url      <- "[URL]"
 app_contact  <- "alyford@middlebury.edu"
-app_updated  <- "December 13, 2026"
+app_updated  <- "December 14, 2026"
 
 # Optional: put a screenshot of the Index Explorer at www/explorer_screenshot.png
 # (a "www" folder next to app.R) and it replaces the placeholder box on the Home page.
@@ -705,7 +1779,7 @@ home_css <- "
 
 /* Sections: heading on the left, content on the right */
 .cc-row { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 40px;
-          margin-top: 72px; }
+          margin-top: 56px; padding-top: 40px; border-top: 1px solid var(--rule); }
 .cc-row.cc-band { background: var(--band); padding: 36px 32px; }
 .cc-row-intro { color: var(--muted); font-size: 14px; }
 
@@ -751,7 +1825,7 @@ home_css <- "
   .home h1 { font-size: 34px; }
   .cc-hero, .cc-row, .cc-steps, .cc-caps, .cc-pairs, .cc-footer { grid-template-columns: 1fr; }
   .cc-hero { gap: 28px; }
-  .cc-row { gap: 12px; margin-top: 56px; }
+  .cc-row { gap: 12px; margin-top: 40px; padding-top: 28px; }
   .cc-row.cc-band { padding: 28px 20px; }
   .cc-mix-labels { display: none; }
 }
@@ -811,15 +1885,15 @@ home_tab <- tabPanel("Home",
                          
                          # Overview
                          home_section("Features",
-                                          div(class = "cc-pairs", style = "margin-top:16px;",
-                                              div(h3("Index Explorer"),
-                                                  p("Compare counties at the state level based on user-inputted weights for each capital.")),
-                                              div(h3("Capital Deep Dive"),
-                                                  p("Learn more about the variables underlying each capital and select the relevant ones for the user\u2019s research question (results propagate to the Index Explorer!).")),
-                                              div(h3("Compare Counties"),
-                                                  p("Compare counties across all states. The CCIs generated on this tab will be different from the CCIs found on the Index Explorer.")),
-                                              div(h3("County Lookup"),
-                                                  p("Search for counties that fit user-determined criteria.")))
+                                      div(class = "cc-pairs", style = "margin-top:16px;",
+                                          div(h3("Index Explorer"),
+                                              p("Compare counties at the state level based on user-inputted weights for each capital.")),
+                                          div(h3("Capital Deep Dive"),
+                                              p("Learn more about the variables underlying each capital and select the relevant ones for the user\u2019s research question (results propagate to the Index Explorer!).")),
+                                          div(h3("Compare Counties"),
+                                              p("Compare counties across all states. The CCIs generated on this tab will be different from the CCIs found on the Index Explorer.")),
+                                          div(h3("County Lookup"),
+                                              p("Search for counties that fit user-determined criteria.")))
                          ),
                          
                          # The seven capitals
@@ -862,7 +1936,7 @@ home_tab <- tabPanel("Home",
                          # Footer
                          div(class = "cc-footer",
                              div(strong("About this tool"),
-                                 p(paste0("Built for STAT 711 with ", app_partner, ".")),
+                                 p(paste0("Built for Middlebury College's STAT 711 (Statistical Consulting) with ", app_partner, ".")),
                                  p(paste0("Created by ", app_authors, ", with guidance and assistance from ", app_advisors, ".")),
                                  p(paste0("Last updated ", app_updated, ". Data through 2025."))),
                              div(strong("How to cite"),
@@ -873,6 +1947,133 @@ home_tab <- tabPanel("Home",
 )
 
 # UI
+
+# ==============================================================================
+# "The Seven Capitals" subtab (Methodology > The Seven Capitals)
+# What each capital typically represents, in MLA style: in-text (Author page)
+# citations and an alphabetical Works Cited list with hanging indents.
+# The essay text comes from "The Seven Community Capitals" (K. Chiappetta).
+# ==============================================================================
+
+capitals_css <- "
+.cap-essay { max-width: 820px; margin: 0 auto 48px; font-size: 16px; line-height: 1.7; color: #1f2a2e; }
+.cap-essay h2 { margin-top: 8px; }
+.cap-essay h3 { margin-top: 34px; display: flex; align-items: center; gap: 10px; }
+.cap-essay .cap-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 2px; flex: none; }
+.cap-essay .cap-vars { background: #f4f7f5; border-left: 4px solid; border-radius: 4px;
+                       padding: 10px 16px; margin: 4px 0 8px; font-size: 15px; line-height: 1.55; }
+.cap-essay .cap-vars-title { font-weight: 700; margin-bottom: 4px; }
+.cap-essay .cap-vars ul { margin: 0; padding-left: 20px; }
+.cap-essay figure { margin: 28px auto 30px; max-width: 480px; }
+.cap-essay figure svg { display: block; width: 100%; height: auto; }
+.cap-essay figcaption { font-size: 14px; color: #3d4a4e; margin-top: 8px; }
+.cap-essay .works-cited h2 { text-align: center; margin-top: 48px; }
+.cap-essay .works-cited p { padding-left: 0.5in; text-indent: -0.5in; margin-bottom: 12px; }
+"
+
+capitals_intro <- c(
+  "The Community Capitals Framework (CCF) describes a community's assets as seven types of capital: natural, cultural, human, social, political, financial, and built (see fig. 1). Flora and colleagues first proposed it in 1992 after noticing that communities succeeding at sustainable development were investing in these capitals (Ringwood and Watson 260). Rather than treating a community as a set of problems, the framework takes stock of what a place already has to build on (Taylor et al. 64). Some researchers group the capitals differently; Schmit et al., for example, work with six and treat political capital as a special form of social capital (2-3).",
+  "The capitals do not operate in isolation. Gains in one can feed others in an upward spiral, while a shock such as a factory closure can set off a downward spiral that drains human, financial, and eventually built capital (Ringwood and Watson 263). Overemphasizing a single capital can also leave a community decapitalized in the others (Cruz et al. 2). Taylor et al. note that communities with a healthy balance across the capitals tend to have stronger, more resilient local economies (64).",
+  "Because the capitals are concepts rather than things that can be counted directly, every study measures them through stand-in variables, and there is no agreed set (Ringwood and Watson 264; Taylor et al. 64). For each capital below, a second paragraph describes how the studies this index draws on have measured it, and a box lists the variables used here."
+)
+
+capitals_essay <- list(
+  Natural = list(
+    text = "Natural capital is the environmental base of a place: land, water, climate, biodiversity, and natural beauty (Ringwood and Watson 262-63). It includes renewable resources like ecosystems and nonrenewable ones like minerals and fossil fuels (Schmit et al. 3). It feeds other capitals, becoming financial capital through mining or logging and attracting new residents, while land-use policy shapes it in turn (Ringwood and Watson 263). Its economic payoff varies: it was tied to more direct-to-consumer farm sales in metro counties (Schmit et al. 10) but played little role in rural job growth (Taylor et al. 71-72).",
+    studies = "Studies measure natural capital in different ways. Ringwood and Watson use the parts of the USDA natural amenities scale (climate, sunshine, humidity, topography, and water area) along with air pollution days, the share of land in farms, crop sales per acre, and federal land (270). Schmit et al. focus on prime farmland, land under conservation easements or programs, and national forest acreage (4-5), while Cruz et al. use fine particulate air pollution, land not protected from development, and water area (3). Taylor et al. combine irrigated farmland with the natural amenities scale (65)."),
+  Cultural = list(
+    text = "Cultural capital is how a community sees the world: its values, identity, and sense of what change is possible (Ringwood and Watson 261). It is passed on through families, schools, and religious communities and expressed in shared traditions and customs (Ringwood and Watson 261). It can be tangible, such as museums and heritage sites, or intangible, such as beliefs and ethnic traditions (Schmit et al. 3). The dominant group's values often receive the most validation (Ringwood and Watson 261-62). Cultural capital was among the strongest predictors of county job growth (Taylor et al. 68).",
+    studies = "Ringwood and Watson measure cultural capital through museums, the artistic share of the workforce, household size, religious adherence, and how closely business owners reflect the local population (267-68). Schmit et al. use museums, public libraries, creative-industry businesses, arts jobs, and racial diversity (4). Cruz et al. look at the share of residents who are people of color or foreign-born, limited-English households, and household size (3-4), and Taylor et al. count arts venues, museums, and historical sites alongside the non-white and non-native-English-speaking shares of the population and the share of family households (65)."),
+  Human = list(
+    text = "Human capital is the health, education, skills, and talents of a community's people, and how these help them earn a living and contribute locally (Ringwood and Watson 262). It is often equated with formal education, but experience-based skills count too, and poor health keeps knowledge from being put to use (Ringwood and Watson 262). In rural areas, many skill-based jobs do not require a college degree (Cruz et al. 3). Along with cultural capital, human capital had the strongest positive link to job growth (Taylor et al. 68).",
+    studies = "Ringwood and Watson measure human capital through high school and bachelor's completion, dropout rates, labor force participation, the working-age share of the population, health insurance, and health outcomes such as obesity, diabetes, and life expectancy (269). Cruz et al. use employment, the share with only a high school diploma (chosen to reflect rural job markets), and the uninsured rate (3). Schmit et al. pair bachelor's degrees and insurance with county health scores, food security, and primary care doctors (4), while Taylor et al. use high school test scores, bachelor's degrees, and uninsured adults (65)."),
+  Social = list(
+    text = "Social capital is the trust, reciprocity, and networks that let people act together (Ringwood and Watson 261). Bonding capital links people with similar backgrounds; bridging capital connects different groups to each other and to outsiders. Communities need both, since bonding alone can turn a group inward (Ringwood and Watson 261). Strong ties can also carry heavy obligations (Schmit et al. 3). Social capital was linked to slower job growth in metro counties but faster growth in rural ones, making it especially valuable in rural places (Taylor et al. 71-72).",
+    studies = "Ringwood and Watson measure social capital through membership associations, nonprofits, crime rates, homeownership, residential stability, the share of residents born in their state, ethnic fractionalization, and family households (265-67). Cruz et al. use separate indexes of bonding and bridging ties (3). Schmit et al. count social establishments and nonprofits and also include voter turnout and census response (5), and Taylor et al. rely on existing indexes of social capital, economic connectedness, and social cohesiveness (65)."),
+  Political = list(
+    text = "Political capital is a community's ability to turn shared values into the rules that govern how resources are used and distributed (Ringwood and Watson 262). It works through voting, connections, and participation, and includes how much a community can influence and help carry out policy decisions (Cruz et al. 3). Power is rarely shared evenly and tends to mirror the dominant culture (Ringwood and Watson 262). A key piece, a community's ability to draw support from well-connected outsiders, is especially hard to capture (Taylor et al. 71).",
+    studies = "Ringwood and Watson measure political capital through voter turnout, census response, political contributions (both the number and the dollar amount), and political organizations (269). Cruz et al. use ties between residents and government institutions, known as linking social capital, and whether a census tract overlaps Indigenous lands (3). Taylor et al. use a civic engagement index and census response (65)."),
+  Financial = list(
+    text = "Financial capital is a community's money and wealth: savings, credit, donations, philanthropy, and income (Ringwood and Watson 262). It is the most “mobile” capital, easily directed toward business or community development (Ringwood and Watson 262). It does not create well-being on its own but can be invested in the other capitals (Schmit et al. 3). Net worth reflects true wealth better than income does (Schmit et al. 2). Rural places high in financial capital had the lowest social vulnerability (Cruz et al. 5).",
+    studies = "Ringwood and Watson measure financial capital through dividends, interest, and bank deposits per person, and they leave out income because education and other capitals shape it (270). Schmit et al. use local government cash net of debt, bank deposits, and homes owned without a mortgage (4). Cruz et al. use household income, homeownership, poverty, households without a vehicle, public assistance, and internet access (4), and Taylor et al. count financial institutions and small business loans (65)."),
+  Built = list(
+    text = "Built capital is the human-made infrastructure that supports production and quality of life, including water and waste systems, transportation, and telecommunications (Ringwood and Watson 263). Examples range from roads and broadband to schools, hospitals, housing, and parks. Well-maintained infrastructure helps communities keep and attract development (Schmit et al. 2), and it works best when the other capitals are also strong (Ringwood and Watson 263). Built capital was linked to job growth, but not to population or income growth (Taylor et al. 68, 70).",
+    studies = "Ringwood and Watson measure built capital through airports, Amtrak lines and stations, road miles, housing units, hospitals, and broadband coverage (270). Schmit et al. use manufacturing businesses, broadband access, and distance to interstate highways (4). Cruz et al. look at homes lacking complete plumbing, distance to a health clinic, walkability, jobs within a 45-minute drive, and public schools (3), and Taylor et al. use road and rail miles, the age of the housing stock, household broadband, and airports (65).")
+)
+
+capitals_works_cited <- list(
+  HTML(paste0("Cruz, Jennifer L., et al. “Reconceptualizing Rurality: Exploring Community Capital to Identify Distinct Rural Classes in the United States.” ", "<i>SSM - Population Health</i>", ", vol. 29, 2025, article 101729, https://doi.org/10.1016/j.ssmph.2024.101729.")),
+  HTML(paste0("Emery, Mary, and Cornelia Flora. \u201cSpiraling-Up: Mapping Community Transformation with Community Capitals Framework.\u201d ", "<i>Community Development</i>", ", vol. 37, no. 1, 2006, pp. 19-35.")),
+  HTML(paste0("Ringwood, Lauren, and Philip Watson. “Jointly Modeling the Community Capitals and Their Influence on Economic Resilience.” ", "<i>The Review of Regional Studies</i>", ", vol. 53, no. 3, 2023, pp. 259-95, https://doi.org/10.52324/001c.91739.")),
+  HTML(paste0("Schmit, Todd M., et al. “Measuring Stocks of Community Wealth and Their Association with Food Systems Efforts in Rural and Urban Places.” ", "<i>Food Policy</i>", ", vol. 102, 2021, article 102119, https://doi.org/10.1016/j.foodpol.2021.102119.")),
+  HTML(paste0("Taylor, Raquel, et al. “The Role of Community Capital in Rural Renewal.” ", "<i>Local Development &amp; Society</i>", ", vol. 6, no. 1, 2025, pp. 60-79, https://doi.org/10.1080/26883597.2023.2258453."))
+)
+
+# Fig. 1: the CCF as originally visualized by Emery and Flora (2006):
+# seven overlapping capitals around the outcomes they support
+capitals_figure <- function() {
+  caps <- c("Built", "Political", "Financial", "Human", "Cultural", "Social", "Natural")  # clockwise from top
+  cx <- 300; cy <- 300; R <- 150; r <- 112
+  ang <- (-90 + (seq_along(caps) - 1) * 360 / 7) * pi / 180
+  circles <- paste(sprintf('<circle cx="%.1f" cy="%.1f" r="%d" fill="#2f6a52" fill-opacity="0.82"/>',
+                           cx + R * cos(ang), cy + R * sin(ang), r), collapse = "")
+  labels <- paste(sprintf(paste0('<text x="%.1f" y="%.1f" text-anchor="middle" fill="#ffffff" font-size="23">',
+                                 '<tspan x="%.1f" dy="-0.2em">%s</tspan><tspan x="%.1f" dy="1.15em">Capital</tspan></text>'),
+                          cx + 192 * cos(ang), cy + 192 * sin(ang),
+                          cx + 192 * cos(ang), caps, cx + 192 * cos(ang)), collapse = "")
+  hang <- (-90 + (0:6) * 360 / 7) * pi / 180
+  hept <- paste(sprintf("%.1f,%.1f", cx + 92 * cos(hang), cy + 92 * sin(hang)), collapse = " ")
+  centre <- paste0('<polygon points="', hept, '" fill="#aec6ca"/>',
+                   '<text text-anchor="middle" fill="#1f2a2e" font-size="15">',
+                   '<tspan x="300" y="276">Economic Security</tspan>',
+                   '<tspan x="300" y="306">Social Inclusion</tspan>',
+                   '<tspan x="300" y="336">Healthy Ecosystem</tspan></text>')
+  svg <- paste0('<svg viewBox="0 0 600 600" role="img" font-family="Georgia, \'Times New Roman\', serif" ',
+                'aria-label="Seven overlapping circles, one for each community capital, surround a centre ',
+                'labelled economic security, social inclusion, and healthy ecosystem.">',
+                circles, labels, centre, '</svg>')
+  tags$figure(HTML(svg),
+              tags$figcaption("Fig. 1. The Community Capitals Framework as originally visualized by Emery and Flora; ",
+                              "the seven capitals overlap and together support economic security, social inclusion, ",
+                              "and a healthy ecosystem."))
+}
+
+# numbers under ten written out, as MLA style prefers
+n_words <- function(n) {
+  w <- c("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+  if (n >= 1 && n <= 9) w[n] else as.character(n)
+}
+
+capitals_tab_ui <- function() {
+  div(class = "cap-essay",
+      tags$style(HTML(capitals_css)),
+      h2("The Seven Community Capitals"),
+      h4("Overview: The Community Capitals Framework"),
+      p(capitals_intro[1]),
+      capitals_figure(),
+      lapply(capitals_intro[-1], p),
+      lapply(names(capitals_essay), function(cap) {
+        ce   <- capitals_essay[[cap]]
+        vars <- var_info$variable[var_info$capital == cap]   # what this index actually uses
+        tagList(
+          h3(span(class = "cap-swatch", style = paste0("background:", capital_colors[[cap]], ";")),
+             paste(cap, "Capital")),
+          p(ce$text),
+          p(ce$studies),
+          # the variables this index uses, in a callout edged in the capital's Home page color
+          div(class = "cap-vars", style = paste0("border-left-color:", capital_colors[[cap]], ";"),
+              div(class = "cap-vars-title",
+                  paste0("Variables in this index (", length(vars), ")")),
+              tags$ul(lapply(vars, tags$li)))
+        )
+      }),
+      div(class = "works-cited",
+          h2("Works Cited"),
+          lapply(capitals_works_cited, p))
+  )
+}
+
+# ======================== end of Seven Capitals subtab ========================
 
 ui <- navbarPage(
   "Community Capitals",
@@ -1073,91 +2274,103 @@ ui <- navbarPage(
   # Methodology and reference
   tabPanel("Methodology",
            withMathJax(),
-           fluidRow(
-             column(10, offset = 1,
-                    h2("Methodology"),
-                    p("The Community Capitals Index (CCI) scores US counties on seven kinds of community strength,
+           tabsetPanel(id = "method_tabs",
+                       tabPanel("Overview", br(),
+                                fluidRow(
+                                  column(10, offset = 1,
+                                         h2("Methodology"),
+                                         p("The Community Capitals Index (CCI) scores US counties on seven kinds of community strength,
           then combines those scores using weights you choose. Our process is summarized in five stages:"),
-                    tags$ol(
-                      tags$li("Reviewed literature on the Community Capitals Framework (CCF)."),
-                      tags$li("Reviewed quantitative approaches to the CCF."),
-                      tags$li("Adopted variables identified by Ringwood and Watson."),
-                      tags$li("Collected county data, mostly from 2024."),
-                      tags$li("Used principal component analysis (PCA) to score each capital.")),
-                    
-                    h3("Research into existing literature"),
-                    p("The CCF, developed by Flora and colleagues, describes communities through seven interacting
+                                         tags$ol(
+                                           tags$li("Reviewed literature on the Community Capitals Framework (CCF)."),
+                                           tags$li("Reviewed quantitative approaches to the CCF."),
+                                           tags$li("Adopted variables identified by Ringwood and Watson."),
+                                           tags$li("Collected county data, mostly from 2024."),
+                                           tags$li("Used principal component analysis (PCA) to score each capital.")),
+                                         
+                                         h3("Research into existing literature"),
+                                         p("The CCF, developed by Flora and colleagues, describes communities through seven interacting
           capitals: built, cultural, financial, human, natural, political and social. It has traditionally
           been applied through qualitative methods such as focus groups."),
-                    p("Our approach draws on three efforts to measure the capitals with data:"),
-                    tags$ul(
-                      tags$li("Ringwood and Watson (2023) used factor analysis and structural equation modeling (SEM) to link the capitals to economic resilience."),
-                      tags$li("Schmit et al. (2021) built capital indices using PCA."),
-                      tags$li("Taylor et al. (2023) built indices from public data to study job growth.")),
-                    
-                    h3("Variables and data"),
-                    p("We based our variable selection on Ringwood and Watson\u2019s final model. We did not run our own
+                                         p("Our approach draws on three efforts to measure the capitals with data:"),
+                                         tags$ul(
+                                           tags$li("Ringwood and Watson (2023) used factor analysis and structural equation modeling (SEM) to link the capitals to economic resilience."),
+                                           tags$li("Schmit et al. (2021) built capital indices using PCA."),
+                                           tags$li("Taylor et al. (2023) built indices from public data to study job growth.")),
+                                         
+                                         h3("Variables and data"),
+                                         p("We based our variable selection on Ringwood and Watson\u2019s final model. We did not run our own
           factor analysis or SEM. We collected newer data, mostly from 2024, while their indicators largely
           date from 2000\u20132009."),
-                    tags$table(class = "table table-striped table-condensed",
-                               tags$thead(tags$tr(tags$th("Capital"), tags$th("Indicators in Ringwood and Watson\u2019s model"))),
-                               tags$tbody(
-                                 tags$tr(tags$td("Built"), tags$td("Airport proximity, air-taxi airports, Amtrak miles and stations, road miles, housing density, broadband coverage")),
-                                 tags$tr(tags$td("Cultural"), tags$td("Ethnic enfranchisement, proprietor-to-wage employment ratio, household size, religious adherence, museums, artistic workforce")),
-                                 tags$tr(tags$td("Financial"), tags$td("Dividends per capita, interest per capita")),
-                                 tags$tr(tags$td("Human"), tags$td("Labor force participation, working-age share, education and dropout rates, uninsured adults, obesity, diabetes, mortality, physical activity, life expectancy")),
-                                 tags$tr(tags$td("Natural"), tags$td("Climate, topography, water area, air pollution days, farmland, crop value, federal land")),
-                                 tags$tr(tags$td("Political"), tags$td("Voter participation, census response rate, political contributions")),
-                                 tags$tr(tags$td("Social"), tags$td("Membership and nonprofit organizations, crime, residential stability, native-born to state, homeownership, ethnic fractionalization, family households")))),
-                    
-                    h3("The CCI\u2019s variables"),
-                    p("Every variable the CCI uses, with its source and how it is calculated:"),
-                    tableOutput("source_table"),
-                    
-                    h3("Descriptions of the capitals"),
-                    tableOutput("cap_desc_table"),
-                    
-                    h3("Scoring and the final index"),
-                    p(strong("Capital scores. "), "We run a separate PCA on the variables within each capital. PCA condenses
+                                         tags$table(class = "table table-striped table-condensed",
+                                                    tags$thead(tags$tr(tags$th("Capital"), tags$th("Indicators in Ringwood and Watson\u2019s model"))),
+                                                    tags$tbody(
+                                                      tags$tr(tags$td("Built"), tags$td("Airport proximity, air-taxi airports, Amtrak miles and stations, road miles, housing density, broadband coverage")),
+                                                      tags$tr(tags$td("Cultural"), tags$td("Ethnic enfranchisement, proprietor-to-wage employment ratio, household size, religious adherence, museums, artistic workforce")),
+                                                      tags$tr(tags$td("Financial"), tags$td("Dividends per capita, interest per capita")),
+                                                      tags$tr(tags$td("Human"), tags$td("Labor force participation, working-age share, education and dropout rates, uninsured adults, obesity, diabetes, mortality, physical activity, life expectancy")),
+                                                      tags$tr(tags$td("Natural"), tags$td("Climate, topography, water area, air pollution days, farmland, crop value, federal land")),
+                                                      tags$tr(tags$td("Political"), tags$td("Voter participation, census response rate, political contributions")),
+                                                      tags$tr(tags$td("Social"), tags$td("Membership and nonprofit organizations, crime, residential stability, native-born to state, homeownership, ethnic fractionalization, family households")))),
+                                         
+                                         h3("The CCI\u2019s variables"),
+                                         p("Every variable the CCI uses, with its source and how it is calculated:"),
+                                         tableOutput("source_table"),
+                                         
+                                         h3("Descriptions of the capitals"),
+                                         tableOutput("cap_desc_table"),
+                                         
+                                         h3("Scoring and the final index"),
+                                         p(strong("Capital scores. "), "We run a separate PCA on the variables within each capital. PCA condenses
           related variables into a smaller number of summary measures, which we use to score each county on
           that capital."),
-                    tableOutput("method_table"),
-                    p(strong("Final index. "), "You set a weight for each capital based on your research question. The CCI is
+                                         p(em("New to PCA? The ", actionLink("go_pca_walk", "Understanding PCA"),
+                                              " subtab walks through it step by step, with pictures.")),
+                                         tableOutput("method_table"),
+                                         p(strong("Final index. "), "You set a weight for each capital based on your research question. The CCI is
           the weighted average of the seven capital scores:"),
-                    p(r"($$\mathrm{CCI}_c = \frac{\sum_{k=1}^{7} w_k S_{ck}}{\sum_{k=1}^{7} w_k}$$)"),
-                    p("Here, ", em("S"), " is the score of county ", em("c"), " on capital ", em("k"),
-                      ", and ", em("w"), " is the weight you give that capital. Each capital score is rescaled from
+                                         p(r"($$\mathrm{CCI}_c = \frac{\sum_{k=1}^{7} w_k S_{ck}}{\sum_{k=1}^{7} w_k}$$)"),
+                                         p("Here, ", em("S"), " is the score of county ", em("c"), " on capital ", em("k"),
+                                           ", and ", em("w"), " is the weight you give that capital. Each capital score is rescaled from
           0 to 100."),
-                    
-                    h3("Data quality"),
-                    p("Some county values are estimates. Small counties have noisy survey and election data, so
+                                         
+                                         h3("Data quality"),
+                                         p("Some county values are estimates. Small counties have noisy survey and election data, so
           turnout is smoothed toward the state average, a few implausible values (for example eligible-voter
           counts inflated by prisons or military bases) were recomputed from households, and some missing values
           (such as open space in Alaska and Hawaii) were modeled. Counties with any estimated or small-sample
           value carry a warning on the Index Explorer tab and may not be entirely accurate."),
-                    
-                    h3(textOutput("county_heading", inline = TRUE)),
-                    tableOutput("county_table"),
-                    
-                    h3("References"),
-                    tags$ul(
-                      tags$li("Flora, C. B., Flora, J. L., & Fey, S. (2004). ", em("Rural Communities: Legacy and Change"),
-                              " (2nd ed.). Westview Press."),
-                      tags$li("Ringwood, L., & Watson, P. (2023). Jointly Modeling the Community Capitals and Their Influence on Economic Resilience. ",
-                              em("Review of Regional Studies"), ", 53(3), 259\u2013295. ",
-                              tags$a(href = "https://doi.org/10.52324/001c.91739", target = "_blank",
-                                     "https://doi.org/10.52324/001c.91739")),
-                      tags$li("Schmit, T. M., Jablonski, B. B. R., Bonanno, A., & Johnson, T. G. (2021). Measuring stocks of community wealth and their association with food systems efforts in rural and urban places. ",
-                              em("Food Policy"), ", 102, 102119, 1\u201315. ",
-                              tags$a(href = "https://doi.org/10.1016/j.foodpol.2021.102119", target = "_blank",
-                                     "https://doi.org/10.1016/j.foodpol.2021.102119")),
-                      tags$li("Taylor, R., Van Leuven, A. J., & Robinson, S. (2023). The role of community capital in rural renewal. ",
-                              em("Local Development & Society"), ", 6(1), 60\u201370. ",
-                              tags$a(href = "https://doi.org/10.1080/26883597.2023.2258453", target = "_blank",
-                                     "https://doi.org/10.1080/26883597.2023.2258453"))),
-                    br()
-             )
-           )
+                                         
+                                         h3(textOutput("county_heading", inline = TRUE)),
+                                         tableOutput("county_table"),
+                                         
+                                         h3("References"),
+                                         tags$ul(
+                                           tags$li("Flora, C. B., Flora, J. L., & Fey, S. (2004). ", em("Rural Communities: Legacy and Change"),
+                                                   " (2nd ed.). Westview Press."),
+                                           tags$li("Ringwood, L., & Watson, P. (2023). Jointly Modeling the Community Capitals and Their Influence on Economic Resilience. ",
+                                                   em("Review of Regional Studies"), ", 53(3), 259\u2013295. ",
+                                                   tags$a(href = "https://doi.org/10.52324/001c.91739", target = "_blank",
+                                                          "https://doi.org/10.52324/001c.91739")),
+                                           tags$li("Schmit, T. M., Jablonski, B. B. R., Bonanno, A., & Johnson, T. G. (2021). Measuring stocks of community wealth and their association with food systems efforts in rural and urban places. ",
+                                                   em("Food Policy"), ", 102, 102119, 1\u201315. ",
+                                                   tags$a(href = "https://doi.org/10.1016/j.foodpol.2021.102119", target = "_blank",
+                                                          "https://doi.org/10.1016/j.foodpol.2021.102119")),
+                                           tags$li("Taylor, R., Van Leuven, A. J., & Robinson, S. (2023). The role of community capital in rural renewal. ",
+                                                   em("Local Development & Society"), ", 6(1), 60\u201370. ",
+                                                   tags$a(href = "https://doi.org/10.1080/26883597.2023.2258453", target = "_blank",
+                                                          "https://doi.org/10.1080/26883597.2023.2258453"))),
+                                         br()
+                                  )
+                                )
+                       ),  # end of Overview subtab
+                       
+                       # What each capital represents, MLA style (code just above the UI)
+                       tabPanel("The Seven Capitals", br(), capitals_tab_ui()),
+                       
+                       # Step-by-step explanation of PCA and biplots (code near the top of this file)
+                       tabPanel("Understanding PCA", br(), pcaWalkthroughUI("pca_walk"))
+           )     # end of tabsetPanel
   )
 )
 
@@ -1185,8 +2398,17 @@ server <- function(input, output, session) {
   observeEvent(input$go_deep,     updateNavbarPage(session, "nav", selected = "Capital Deep Dive"))
   observeEvent(input$go_compare,  updateNavbarPage(session, "nav", selected = "Compare Counties"))
   observeEvent(input$go_lookup,   updateNavbarPage(session, "nav", selected = "County Lookup"))
-  observeEvent(input$go_about,    updateNavbarPage(session, "nav", selected = "Methodology"))
-  observeEvent(input$go_about_vars, updateNavbarPage(session, "nav", selected = "Methodology"))
+  # links to the Methodology tab open its Overview subtab
+  go_method <- function(sub = "Overview") {
+    updateNavbarPage(session, "nav", selected = "Methodology")
+    updateTabsetPanel(session, "method_tabs", selected = sub)
+  }
+  observeEvent(input$go_about,      go_method())
+  observeEvent(input$go_about_vars, go_method())
+  observeEvent(input$go_pca_walk,   go_method("Understanding PCA"))
+  
+  # Methodology > Understanding PCA walkthrough (Vermont, Human capital measures)
+  pcaWalkthroughServer("pca_walk", data = big, state = "Vermont")
   
   # the selected state's counties, map, and data
   sel_state <- reactive({ state_data[[req(input$state)]] })
@@ -1890,7 +3112,7 @@ server <- function(input, output, session) {
             DT::DTOutput("lk_table"))
   })
   
-  observeEvent(input$lk_go_home, updateNavbarPage(session, "nav", selected = "Methodology"))
+  observeEvent(input$lk_go_home, go_method())
   
   # Results table: search box, click-to-sort headings, and CSV / Excel / PDF downloads.
   # (server = FALSE sends every row to the browser, so search, sorting, and downloads cover all matches)
